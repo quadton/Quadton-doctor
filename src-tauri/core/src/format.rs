@@ -21,6 +21,19 @@ pub fn percent(value: f32) -> String {
     format!("{:.0}%", value.clamp(0.0, 100.0))
 }
 
+/// A short display name for an executable name. Empty or odd names fall back
+/// to a readable label instead of an empty string.
+pub fn app_label(app: &str) -> String {
+    let stem = app.strip_suffix(".exe").unwrap_or(app).trim();
+    let mut chars = stem.chars();
+    match chars.next() {
+        Some(first) if !first.is_whitespace() => {
+            first.to_uppercase().collect::<String>() + chars.as_str()
+        }
+        _ => "Unknown app".to_string(),
+    }
+}
+
 pub fn duration(seconds: u64) -> String {
     let days = seconds / 86_400;
     let hours = (seconds % 86_400) / 3_600;
@@ -70,6 +83,16 @@ mod tests {
         assert_eq!(bytes(1536), "1.5 KB");
         assert_eq!(bytes(820 * 1024 * 1024), "820 MB");
         assert_eq!(bytes(12 * 1024 * 1024 * 1024), "12 GB");
+    }
+
+    #[test]
+    fn labels_apps_and_falls_back_for_empty_names() {
+        assert_eq!(app_label("chrome.exe"), "Chrome");
+        assert_eq!(app_label("notepad"), "Notepad");
+        assert_eq!(app_label(""), "Unknown app");
+        assert_eq!(app_label("   "), "Unknown app");
+        assert_eq!(app_label(".exe"), "Unknown app");
+        assert_eq!(app_label("\u{FFFD}.exe"), "\u{FFFD}");
     }
 
     #[test]
