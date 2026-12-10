@@ -76,7 +76,7 @@ You need Rust (stable), Node.js 20 or newer, and the Microsoft C++ build tools
 (the standard Tauri Windows setup, including WebView2).
 
 ```powershell
-npm ci
+npm install
 npm run tauri build
 ```
 
@@ -101,6 +101,13 @@ cargo test
 
 The tip engine and the temp-file safety checks live in `src-tauri/core`, a small pure
 Rust crate with its own unit tests, so they can be tested without the UI or Windows.
+
+### Icons
+
+The app icon is a small vector file, `assets/icon.svg`. `npm run icons` generates the
+Windows `.ico` and PNG files into `src-tauri/icons/`. Every `npm run build` does this
+automatically (through the `prebuild` script), so a fresh clone needs no extra step.
+The generated icon files are not committed.
 
 ## How it is built
 
