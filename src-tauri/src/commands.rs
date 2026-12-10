@@ -1,0 +1,152 @@
+//! Commands the UI can call. Nothing here runs on its own.
+
+use std::sync::{Mutex, MutexGuard};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use quadton_core::{PowerInfo, Snapshot, Status, TempCleanResult, TempScan};
+use tauri::State;
+
+use crate::actions::{self, clean, explorer, process};
+use crate::monitoring::power as power_plan;
+use crate::state::AppState;
+use crate::winapi;
+
+/// A poisoned lock only means another thread panicked; the data is still usable.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|error| error.into_inner())
+}
+
+fn now_epoch() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0)
+}
+
+#[tauri::command]
+pub fn get_snapshot(state: State<'_, AppState>) -> Snapshot {
+    lock(&state.collector).snapshot()
+}
+
+#[tauri::command]
+pub fn get_status(state: State<'_, AppState>) -> Status {
+    let mut collector = lock(&state.collector);
+    let power = collector.power();
+    let is_admin = winapi::is_admin();
+    Status {
+        is_admin,
+        power,
+        fixes: actions::fixes(is_admin),
+    }
+}
+
+#[tauri::command]
+pub fn end_process(state: State<'_, AppState>, pid: u32, name: String) -> Result<String, String> {
+    {
+        let collector = lock(&state.collector);
+        match collector.process_name(pid) {
+            None => return Err("That process is no longer running. Nothing changed.".to_string()),
+            Some(live) if !live.eq_ignore_ascii_case(name.trim()) => {
+                return Err(
+                    "That process changed since the list was shown. Refresh and try again."
+                        .to_string(),
+                );
+            }
+            Some(_) => {}
+        }
+    }
+    process::end_process(pid, &name)
+}
+
+#[tauri::command]
+pub fn end_app(state: State<'_, AppState>, app: String) -> Result<process::GroupEnd, String> {
+    let collector = lock(&state.collector);
+    let label = collector
+        .app_label(&app)
+        .ok_or_else(|| "That app is no longer running. Nothing changed.".to_string())?;
+    let mut pids = collector.app_pids(&app);
+    drop(collector);
+    pids.retain(|pid| *pid > 4 && *pid != std::process::id());
+
+    if pids.is_empty() {
+        return Err(format!("{label} has no processes left to end."));
+    }
+
+    let mut result = process::GroupEnd {
+        ended: 0,
+        total: pids.len(),
+        failures: Vec::new(),
+    };
+    for pid in pids {
+        match process::end_process(pid, &label) {
+            Ok(_) => result.ended += 1,
+            Err(error) => result.failures.push(error),
+        }
+    }
+    if result.ended == 0 {
+        return Err(result
+            .failures
+            .first()
+            .cloned()
+            .unwrap_or_else(|| format!("Windows did not end any {label} process.")));
+    }
+    Ok(result)
+}
+
+#[tauri::command]
+pub fn scan_temp(state: State<'_, AppState>) -> TempScan {
+    let (scan, plan) = clean::scan();
+    *lock(&state.temp_plan) = Some(plan);
+    scan
+}
+
+#[tauri::command]
+pub fn clean_temp(state: State<'_, AppState>) -> Result<TempCleanResult, String> {
+    let plan = {
+        let mut stored = lock(&state.temp_plan);
+        stored
+            .take()
+            .ok_or_else(|| "There is no scan to clean. Press Scan first.".to_string())?
+    };
+    if now_epoch().saturating_sub(plan.created_at) > 900 {
+        return Err(
+            "That scan is more than 15 minutes old. Scan again before deleting.".to_string(),
+        );
+    }
+    clean::delete(&plan, &clean::roots())
+}
+
+#[tauri::command]
+pub fn open_startup_settings() -> Result<String, String> {
+    use std::process::Command;
+    let mut command = Command::new("cmd");
+    command.args(["/C", "start", "", "ms-settings:startupapps"]);
+    power_plan::hidden(&mut command);
+    command
+        .spawn()
+        .map_err(|error| format!("Windows could not open startup settings: {error}"))?;
+    Ok("Windows startup settings is opening.".to_string())
+}
+
+#[tauri::command]
+pub fn set_power_plan(state: State<'_, AppState>, plan: String) -> Result<PowerInfo, String> {
+    let scheme = match plan.as_str() {
+        "high" => power_plan::HIGH_PERFORMANCE,
+        "balanced" => power_plan::BALANCED,
+        other => return Err(format!("Unknown power plan: {other}")),
+    };
+    let info = power_plan::set_plan(scheme)?;
+    lock(&state.collector).set_power(info.clone());
+    Ok(info)
+}
+
+#[tauri::command]
+pub fn restart_explorer() -> Result<String, String> {
+    explorer::restart_explorer()
+}
+
+#[tauri::command]
+pub fn relaunch_as_admin() -> Result<String, String> {
+    winapi::relaunch_elevated()?;
+    Ok("A new administrator window is opening. This window can be closed.".to_string())
+}
