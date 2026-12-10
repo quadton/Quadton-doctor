@@ -1,0 +1,160 @@
+export type Severity = "info" | "warning" | "critical";
+
+export type TipAction =
+  | { kind: "end_process"; pid: number; name: string }
+  | { kind: "end_app"; app: string; label: string }
+  | { kind: "open_startup" }
+  | { kind: "open_fixes" }
+  | { kind: "restart_explorer" }
+  | { kind: "none" };
+
+export interface CpuStats {
+  brand: string;
+  usage: number;
+  per_core: number[];
+}
+
+export interface MemoryStats {
+  used: number;
+  total: number;
+  available: number;
+  swap_used: number;
+  swap_total: number;
+}
+
+export interface DiskInfo {
+  name: string;
+  mount: string;
+  total: number;
+  free: number;
+  removable: boolean;
+}
+
+export interface DiskIo {
+  read_per_sec: number;
+  write_per_sec: number;
+}
+
+export interface NetStats {
+  down_per_sec: number;
+  up_per_sec: number;
+  total_down: number;
+  total_up: number;
+}
+
+export interface StartupStats {
+  count: number | null;
+  names: string[];
+}
+
+export interface PowerInfo {
+  active: string | null;
+  scheme: string | null;
+  is_high: boolean;
+  is_balanced: boolean;
+}
+
+export interface ProcInfo {
+  pid: number;
+  name: string;
+  exe: string | null;
+  app: string;
+  app_label: string;
+  cpu: number;
+  memory: number;
+  disk_read_total: number;
+  disk_write_total: number;
+  disk_read_per_sec: number;
+  disk_write_per_sec: number;
+  background: boolean;
+  connections: number;
+}
+
+export interface SustainedCpu {
+  pid: number;
+  name: string;
+  app_label: string;
+  avg_cpu: number;
+  seconds: number;
+}
+
+export interface Tip {
+  id: string;
+  severity: Severity;
+  title: string;
+  why: string;
+  evidence: string[];
+  suggestion: string;
+  action: TipAction;
+}
+
+export interface Snapshot {
+  cpu: CpuStats;
+  memory: MemoryStats;
+  disks: DiskInfo[];
+  disk_io: DiskIo;
+  network: NetStats;
+  uptime_secs: number;
+  processes: ProcInfo[];
+  sustained_cpu: SustainedCpu[];
+  startup: StartupStats;
+  power: PowerInfo;
+  is_admin: boolean;
+  os_name: string;
+  host_name: string;
+  collected_at: number;
+  tips: Tip[];
+}
+
+export interface FixInfo {
+  id: string;
+  title: string;
+  summary: string;
+  requires_admin: boolean;
+  needs_admin: boolean;
+}
+
+export interface Status {
+  is_admin: boolean;
+  power: PowerInfo;
+  fixes: FixInfo[];
+}
+
+export interface TempFolder {
+  path: string;
+  files: number;
+  bytes: number;
+}
+
+export interface TempScan {
+  folders: TempFolder[];
+  file_count: number;
+  bytes: number;
+  sample_paths: string[];
+}
+
+export interface TempCleanResult {
+  bytes_freed: number;
+  deleted: number;
+  skipped: number;
+}
+
+export interface GroupEnd {
+  ended: number;
+  total: number;
+  failures: string[];
+}
+
+export interface ConfirmRequest {
+  title: string;
+  body: string;
+  detail?: string[];
+  confirmLabel: string;
+  danger?: boolean;
+  run: () => Promise<string>;
+}
+
+export interface AdminRequest {
+  title: string;
+  reason: string;
+}

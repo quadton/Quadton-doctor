@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "icons": "tauri icon assets/icon.svg",
+    "prebuild": "tauri icon assets/icon.svg",
     "preview": "vite preview",
     "tauri": "tauri"
   },
