@@ -1,0 +1,43 @@
+[package]
+name = "quadton-doctor"
+version = "0.1.0"
+description = "Plain-English system doctor for Windows"
+edition = "2021"
+rust-version = "1.77.2"
+
+[workspace]
+members = ["core"]
+
+[lib]
+name = "quadton_doctor_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+quadton-core = { path = "core" }
+sysinfo = "=0.33.1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.59.0", features = [
+  "Win32_Foundation",
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_Networking_WinSock",
+  "Win32_Security",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Threading",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
+winreg = "=0.52.0"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

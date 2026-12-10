@@ -1,0 +1,36 @@
+name: bootstrap
+
+# One-off helper: writes the dependency lockfiles so CI and release builds are
+# reproducible. Run it from the Actions tab; it commits the two lockfiles.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  lockfiles:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Generate package-lock.json
+        run: npm install --no-audit --no-fund
+
+      - name: Generate Cargo.lock
+        working-directory: src-tauri
+        run: cargo generate-lockfile
+
+      - name: Commit the lockfiles
+        run: |
+          git config user.name "quadton-ci"
+          git config user.email "ci@quadton.invalid"
+          git add package-lock.json src-tauri/Cargo.lock
+          git commit -m "Add dependency lockfiles"
+          git push
