@@ -1,5 +1,6 @@
 //! Ending processes. Every path here is reached only after a visible confirm.
 
+use quadton_core::proc::check_own_target;
 use serde::Serialize;
 
 use crate::winapi;
@@ -12,12 +13,7 @@ pub struct GroupEnd {
 }
 
 pub fn end_process(pid: u32, name: &str) -> Result<String, String> {
-    if pid <= 4 {
-        return Err("Windows does not let any app end this process. Nothing changed.".to_string());
-    }
-    if pid == std::process::id() {
-        return Err("That is Quadton Doctor itself. Nothing changed.".to_string());
-    }
+    check_own_target(pid)?;
     winapi::terminate(pid)?;
     if !winapi::wait_for_exit(pid, 3_000) {
         return Err(format!(
@@ -25,4 +21,30 @@ pub fn end_process(pid: u32, name: &str) -> Result<String, String> {
         ));
     }
     Ok(format!("{name} (PID {pid}) has ended."))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pid_zero_and_system_pids_return_an_error() {
+        for pid in 0..=4 {
+            let result = end_process(pid, "system.exe");
+            assert!(result.is_err(), "pid {pid} was not refused");
+            assert!(!result.unwrap_err().is_empty());
+        }
+    }
+
+    #[test]
+    fn a_pid_that_does_not_exist_returns_the_windows_error() {
+        let result = end_process(4_000_000_000, "ghost.exe");
+        assert!(result.is_err());
+        let message = result.unwrap_err();
+        assert!(!message.is_empty());
+        assert!(
+            !message.contains("has ended"),
+            "a failed kill must not claim success: {message}"
+        );
+    }
 }
