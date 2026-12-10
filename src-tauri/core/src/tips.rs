@@ -71,6 +71,10 @@ pub fn evaluate_with(snapshot: &Snapshot, limits: &Thresholds) -> Vec<Tip> {
         tips.push(tip);
     }
 
+    // One tip per rule, even if a rule is reached twice in one pass or the
+    // engine runs again on the next refresh.
+    let mut seen = std::collections::HashSet::new();
+    tips.retain(|tip| seen.insert(tip.id.clone()));
     tips.sort_by_key(|tip| std::cmp::Reverse(tip.severity));
     tips
 }
@@ -144,11 +148,7 @@ fn sustained_cpu_tip(snapshot: &Snapshot, limits: &Thresholds) -> Option<Tip> {
         why: "A program that stays busy in the background heats the PC, drains the battery and makes other apps feel slow."
             .to_string(),
         evidence: vec![
-            format!(
-                "Average {} of the processor for {}.",
-                percent(busy.avg_cpu),
-                duration(busy.seconds)
-            ),
+            format!("Average {} of the processor for {}.", percent(busy.avg_cpu), duration(busy.seconds)),
             format!("Process: {} (PID {}).", busy.name, busy.pid),
         ],
         suggestion: "End it if you do not need it, or let it finish its work.".to_string(),
@@ -221,11 +221,14 @@ fn startup_tip(snapshot: &Snapshot, limits: &Thresholds) -> Option<Tip> {
 }
 
 fn disk_busy_tip(snapshot: &Snapshot, limits: &Thresholds) -> Option<Tip> {
-    let busiest = snapshot
-        .processes
-        .iter()
-        .max_by_key(|process| process.disk_read_per_sec + process.disk_write_per_sec)?;
-    let total = busiest.disk_read_per_sec + busiest.disk_write_per_sec;
+    let busiest = snapshot.processes.iter().max_by_key(|process| {
+        process
+            .disk_read_per_sec
+            .saturating_add(process.disk_write_per_sec)
+    })?;
+    let total = busiest
+        .disk_read_per_sec
+        .saturating_add(busiest.disk_write_per_sec);
     if total < limits.disk_busy_bytes_per_sec {
         return None;
     }
@@ -306,7 +309,10 @@ fn uptime_tip(snapshot: &Snapshot, limits: &Thresholds) -> Option<Tip> {
 }
 
 fn network_tip(snapshot: &Snapshot, limits: &Thresholds) -> Option<Tip> {
-    let busy = snapshot.network.down_per_sec + snapshot.network.up_per_sec;
+    let busy = snapshot
+        .network
+        .down_per_sec
+        .saturating_add(snapshot.network.up_per_sec);
     if busy < limits.network_busy_bytes_per_sec {
         return None;
     }
@@ -559,5 +565,192 @@ mod tests {
             tips.first().map(|tip| tip.severity),
             Some(Severity::Critical)
         );
+    }
+
+    fn flagged(snapshot: &Snapshot, id: &str) -> bool {
+        ids(&evaluate(snapshot)).contains(&id)
+    }
+
+    #[test]
+    fn zero_total_ram_is_ignored_without_panicking() {
+        let mut snapshot = healthy();
+        snapshot.memory.total = 0;
+        snapshot.memory.used = 0;
+        snapshot.memory.available = 0;
+        assert!(!flagged(&snapshot, "ram_high"));
+        assert!(!flagged(&snapshot, "background_many"));
+        assert_eq!(snapshot.memory.percent_used(), 0.0);
+    }
+
+    #[test]
+    fn no_disks_reported_is_ignored() {
+        let mut snapshot = healthy();
+        snapshot.disks.clear();
+        assert!(!flagged(&snapshot, "disk_low"));
+    }
+
+    #[test]
+    fn a_disk_with_zero_size_is_ignored() {
+        let mut snapshot = healthy();
+        snapshot.disks[0].total = 0;
+        snapshot.disks[0].free = 0;
+        assert!(!flagged(&snapshot, "disk_low"));
+        assert_eq!(snapshot.disks[0].percent_free(), 0.0);
+    }
+
+    #[test]
+    fn zero_uptime_is_ignored() {
+        let mut snapshot = healthy();
+        snapshot.uptime_secs = 0;
+        assert!(!flagged(&snapshot, "uptime_long"));
+    }
+
+    #[test]
+    fn a_single_process_at_full_cpu_is_flagged() {
+        let mut snapshot = healthy();
+        snapshot.processes = vec![simple_process(7, "solo.exe", 100.0, 100 * 1024 * 1024)];
+        snapshot.sustained_cpu.push(SustainedCpu {
+            pid: 7,
+            name: "solo.exe".to_string(),
+            app_label: "solo".to_string(),
+            avg_cpu: 100.0,
+            seconds: 20,
+        });
+        let tips = evaluate(&snapshot);
+        let tip = tips
+            .iter()
+            .find(|tip| tip.id == "cpu_sustained")
+            .expect("cpu tip");
+        assert!(tip.evidence.iter().any(|line| line.contains("100%")));
+        assert_eq!(
+            tip.action,
+            TipAction::EndProcess {
+                pid: 7,
+                name: "solo.exe".to_string()
+            }
+        );
+    }
+
+    #[test]
+    fn no_processes_at_all_is_ignored() {
+        let mut snapshot = healthy();
+        snapshot.processes.clear();
+        snapshot.sustained_cpu.clear();
+        assert!(evaluate(&snapshot).is_empty());
+    }
+
+    #[test]
+    fn empty_and_replacement_character_names_do_not_panic() {
+        let mut snapshot = healthy();
+        snapshot.memory.used = 15 * GB;
+        snapshot.processes = vec![
+            simple_process(0, "", 0.0, 0),
+            simple_process(9, "\u{FFFD}.exe", 60.0, 4 * GB),
+        ];
+        let tips = evaluate(&snapshot);
+        let tip = tips.iter().find(|tip| tip.id == "ram_high").expect("tip");
+        assert!(!tip.evidence.is_empty());
+    }
+
+    #[test]
+    fn very_large_numbers_do_not_overflow() {
+        let mut snapshot = healthy();
+        snapshot.memory.total = u64::MAX;
+        snapshot.memory.used = u64::MAX;
+        snapshot.uptime_secs = u64::MAX;
+        snapshot.disks[0].total = u64::MAX;
+        snapshot.disks[0].free = 0;
+        snapshot.network.down_per_sec = u64::MAX;
+        snapshot.network.up_per_sec = u64::MAX;
+        let mut hog = simple_process(80, "hog.exe", 100.0, u64::MAX);
+        hog.disk_read_per_sec = u64::MAX;
+        hog.disk_write_per_sec = u64::MAX;
+        hog.connections = u32::MAX;
+        snapshot.processes.push(hog);
+
+        let tips = evaluate(&snapshot);
+        assert!(ids(&tips).contains(&"ram_high"));
+        assert!(ids(&tips).contains(&"disk_low"));
+        assert!(ids(&tips).contains(&"disk_busy"));
+        assert!(ids(&tips).contains(&"network_busy"));
+        assert!(ids(&tips).contains(&"uptime_long"));
+    }
+
+    #[test]
+    fn ram_threshold_is_exact_at_85_percent() {
+        let mut snapshot = healthy();
+        snapshot.memory.total = 10_000;
+        snapshot.memory.used = 8_500;
+        assert_eq!(snapshot.memory.percent_used(), 85.0);
+        assert!(!flagged(&snapshot, "ram_high"), "85% must not fire");
+
+        snapshot.memory.used = 8_501;
+        assert!(flagged(&snapshot, "ram_high"), "85.01% must fire");
+    }
+
+    #[test]
+    fn cpu_threshold_is_inclusive_at_40_percent_and_20_seconds() {
+        let mut snapshot = healthy();
+        let sample = |avg: f32, seconds: u64| SustainedCpu {
+            pid: 5,
+            name: "edge.exe".to_string(),
+            app_label: "edge".to_string(),
+            avg_cpu: avg,
+            seconds,
+        };
+
+        snapshot.sustained_cpu = vec![sample(40.0, 20)];
+        assert!(flagged(&snapshot, "cpu_sustained"), "exactly 40% for 20s");
+
+        snapshot.sustained_cpu = vec![sample(39.9, 20)];
+        assert!(!flagged(&snapshot, "cpu_sustained"), "39.9% must not fire");
+
+        snapshot.sustained_cpu = vec![sample(40.0, 19)];
+        assert!(!flagged(&snapshot, "cpu_sustained"), "19s must not fire");
+    }
+
+    #[test]
+    fn disk_threshold_is_exact_at_10_percent_free() {
+        let mut snapshot = healthy();
+        snapshot.disks[0].total = 1_000;
+        snapshot.disks[0].free = 100;
+        assert_eq!(snapshot.disks[0].percent_free(), 10.0);
+        assert!(!flagged(&snapshot, "disk_low"), "10% free must not fire");
+
+        snapshot.disks[0].free = 99;
+        assert!(flagged(&snapshot, "disk_low"), "9.9% free must fire");
+    }
+
+    #[test]
+    fn startup_threshold_is_exact_at_ten_apps() {
+        let mut snapshot = healthy();
+        snapshot.startup = StartupStats {
+            count: Some(10),
+            names: Vec::new(),
+        };
+        assert!(!flagged(&snapshot, "startup_many"), "10 apps must not fire");
+
+        snapshot.startup.count = Some(11);
+        assert!(flagged(&snapshot, "startup_many"), "11 apps must fire");
+    }
+
+    #[test]
+    fn tips_are_unique_and_stable_across_refreshes() {
+        let mut snapshot = healthy();
+        snapshot.memory.used = 16 * GB;
+        snapshot.uptime_secs = 9 * 86_400;
+        snapshot.startup.count = Some(20);
+
+        let first = ids(&evaluate(&snapshot))
+            .into_iter()
+            .map(str::to_string)
+            .collect::<Vec<_>>();
+        let second = ids(&evaluate(&snapshot))
+            .into_iter()
+            .map(str::to_string)
+            .collect::<Vec<_>>();
+        assert_eq!(first, second);
+        let unique: std::collections::HashSet<&String> = first.iter().collect();
+        assert_eq!(unique.len(), first.len(), "a rule repeated its tip");
     }
 }
