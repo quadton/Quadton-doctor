@@ -1,0 +1,223 @@
+use serde::{Deserialize, Serialize};
+
+/// CPU information. Percent values are 0-100 and refer to the whole machine.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CpuStats {
+    pub brand: String,
+    pub usage: f32,
+    pub per_core: Vec<f32>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct MemoryStats {
+    pub used: u64,
+    pub total: u64,
+    pub available: u64,
+    pub swap_used: u64,
+    pub swap_total: u64,
+}
+
+impl MemoryStats {
+    pub fn percent_used(&self) -> f32 {
+        if self.total == 0 {
+            0.0
+        } else {
+            (self.used as f64 / self.total as f64 * 100.0) as f32
+        }
+    }
+
+    pub fn total_gb(&self) -> f64 {
+        self.total as f64 / 1_073_741_824.0
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct DiskInfo {
+    pub name: String,
+    pub mount: String,
+    pub total: u64,
+    pub free: u64,
+    pub removable: bool,
+}
+
+impl DiskInfo {
+    pub fn percent_free(&self) -> f32 {
+        if self.total == 0 {
+            0.0
+        } else {
+            (self.free as f64 / self.total as f64 * 100.0) as f32
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct DiskIo {
+    pub read_per_sec: u64,
+    pub write_per_sec: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct NetStats {
+    pub down_per_sec: u64,
+    pub up_per_sec: u64,
+    pub total_down: u64,
+    pub total_up: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct StartupStats {
+    /// `None` means the list could not be read. The UI shows "not available".
+    pub count: Option<usize>,
+    pub names: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PowerInfo {
+    pub active: Option<String>,
+    pub scheme: Option<String>,
+    pub is_high: bool,
+    pub is_balanced: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ProcInfo {
+    pub pid: u32,
+    pub name: String,
+    pub exe: Option<String>,
+    /// Stable group key for the app, for example "chrome.exe".
+    pub app: String,
+    pub app_label: String,
+    pub cpu: f32,
+    pub memory: u64,
+    pub disk_read_total: u64,
+    pub disk_write_total: u64,
+    pub disk_read_per_sec: u64,
+    pub disk_write_per_sec: u64,
+    pub background: bool,
+    pub connections: u32,
+}
+
+/// A process that stayed above the CPU threshold for a while.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SustainedCpu {
+    pub pid: u32,
+    pub name: String,
+    pub app_label: String,
+    pub avg_cpu: f32,
+    pub seconds: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Severity {
+    Info,
+    Warning,
+    Critical,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum TipAction {
+    EndProcess { pid: u32, name: String },
+    EndApp { app: String, label: String },
+    OpenStartup,
+    OpenFixes,
+    RestartExplorer,
+    None,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Tip {
+    pub id: String,
+    pub severity: Severity,
+    pub title: String,
+    pub why: String,
+    /// The actual numbers behind the tip, already formatted.
+    pub evidence: Vec<String>,
+    pub suggestion: String,
+    pub action: TipAction,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Snapshot {
+    pub cpu: CpuStats,
+    pub memory: MemoryStats,
+    pub disks: Vec<DiskInfo>,
+    pub disk_io: DiskIo,
+    pub network: NetStats,
+    pub uptime_secs: u64,
+    pub processes: Vec<ProcInfo>,
+    pub sustained_cpu: Vec<SustainedCpu>,
+    pub startup: StartupStats,
+    pub power: PowerInfo,
+    pub is_admin: bool,
+    pub os_name: String,
+    pub host_name: String,
+    pub collected_at: u64,
+    pub tips: Vec<Tip>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FixInfo {
+    pub id: String,
+    pub title: String,
+    pub summary: String,
+    /// True when the fix may need an administrator token.
+    pub requires_admin: bool,
+    pub needs_admin: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct TempFolder {
+    pub path: String,
+    pub files: usize,
+    pub bytes: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct TempScan {
+    pub folders: Vec<TempFolder>,
+    pub file_count: usize,
+    pub bytes: u64,
+    pub sample_paths: Vec<String>,
+}
+
+impl TempScan {
+    pub fn empty(&self) -> bool {
+        self.file_count == 0
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct TempCleanResult {
+    pub bytes_freed: u64,
+    pub deleted: usize,
+    pub skipped: usize,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Status {
+    pub is_admin: bool,
+    pub power: PowerInfo,
+    pub fixes: Vec<FixInfo>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn memory_percent_handles_zero_total() {
+        assert_eq!(MemoryStats::default().percent_used(), 0.0);
+    }
+
+    #[test]
+    fn disk_percent_free() {
+        let disk = DiskInfo {
+            total: 1000,
+            free: 250,
+            ..Default::default()
+        };
+        assert_eq!(disk.percent_free(), 25.0);
+    }
+}
