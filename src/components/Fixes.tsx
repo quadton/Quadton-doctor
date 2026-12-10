@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import * as api from "../api";
-import { bytes } from "../format";
+import { bytes, errorText } from "../format";
 import type {
   AdminRequest,
   ConfirmRequest,
@@ -55,11 +55,7 @@ export default function Fixes({
           : `Found ${next.file_count} files. Nothing has been deleted yet.`,
       );
     } catch (error) {
-      setScanNote(
-        typeof error === "string"
-          ? error
-          : "Windows did not let Quadton Doctor read the temporary folders.",
-      );
+      setScanNote(errorText(error));
     } finally {
       setScanning(false);
     }
