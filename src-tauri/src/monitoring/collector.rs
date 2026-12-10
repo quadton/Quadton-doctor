@@ -1,0 +1,339 @@
+//! One collector owns all live state and produces snapshots for the UI.
+//!
+//! Refresh rates are staggered on purpose: CPU, memory and network once per
+//! second, processes every ~2 seconds, disks every 5 seconds. That keeps
+//! Quadton Doctor itself well under 2% CPU.
+
+use std::collections::HashMap;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use quadton_core::{
+    self as core, CpuStats, DiskInfo, DiskIo, MemoryStats, NetStats, PowerInfo, ProcInfo, Snapshot,
+    SustainedCpu,
+};
+use sysinfo::{Disks, Networks, ProcessesToUpdate, System};
+
+use crate::monitoring::lifecycle::Lifecycle;
+
+const PROCESS_REFRESH: Duration = Duration::from_millis(1900);
+const DISK_REFRESH: Duration = Duration::from_secs(5);
+const NETWORK_REFRESH: Duration = Duration::from_millis(900);
+const SUSTAINED_THRESHOLD: f32 = 40.0;
+const MIN_SUSTAINED_SECONDS: u64 = 20;
+
+struct CpuTrack {
+    name: String,
+    app_label: String,
+    above_secs: f64,
+    total_cpu: f64,
+    samples: u32,
+}
+
+pub struct Collector {
+    system: System,
+    disks: Disks,
+    networks: Networks,
+    lifecycle: Lifecycle,
+    processes: Vec<ProcInfo>,
+    sustained: Vec<SustainedCpu>,
+    tracks: HashMap<u32, CpuTrack>,
+    last_process_refresh: Option<Instant>,
+    last_network_refresh: Option<Instant>,
+    last_disk_refresh: Option<Instant>,
+    net_totals: HashMap<String, (u64, u64)>,
+    net_rates: NetStats,
+    disk_io: DiskIo,
+    os_name: String,
+    host_name: String,
+}
+
+impl Collector {
+    pub fn new() -> Self {
+        let mut system = System::new_all();
+        system.refresh_all();
+        let mut networks = Networks::new_with_refreshed_list();
+        networks.refresh(true);
+        let net_totals = totals(&networks);
+        Self {
+            system,
+            disks: Disks::new_with_refreshed_list(),
+            networks,
+            lifecycle: Lifecycle::new(),
+            processes: Vec::new(),
+            sustained: Vec::new(),
+            tracks: HashMap::new(),
+            last_process_refresh: None,
+            last_network_refresh: Some(Instant::now()),
+            last_disk_refresh: Some(Instant::now()),
+            net_totals,
+            net_rates: NetStats::default(),
+            disk_io: DiskIo::default(),
+            os_name: System::name().unwrap_or_else(|| "Windows".to_string()),
+            host_name: System::host_name().unwrap_or_default(),
+        }
+    }
+
+    pub fn snapshot(&mut self) -> Snapshot {
+        self.system.refresh_cpu_usage();
+        self.system.refresh_memory();
+        self.refresh_processes_if_due();
+        self.refresh_network_if_due();
+        self.refresh_disks_if_due();
+
+        let per_core: Vec<f32> = self
+            .system
+            .cpus()
+            .iter()
+            .map(|cpu| round1(cpu.cpu_usage()))
+            .collect();
+        let cpu = CpuStats {
+            brand: self
+                .system
+                .cpus()
+                .first()
+                .map(|cpu| cpu.brand().trim().to_string())
+                .unwrap_or_default(),
+            usage: round1(self.system.global_cpu_usage()),
+            per_core,
+        };
+
+        let memory = MemoryStats {
+            used: self.system.used_memory(),
+            total: self.system.total_memory(),
+            available: self.system.available_memory(),
+            swap_used: self.system.used_swap(),
+            swap_total: self.system.total_swap(),
+        };
+
+        let disks = self
+            .disks
+            .iter()
+            .map(|disk| DiskInfo {
+                name: disk.name().to_string_lossy().to_string(),
+                mount: disk.mount_point().to_string_lossy().to_string(),
+                total: disk.total_space(),
+                free: disk.available_space(),
+                removable: disk.is_removable(),
+            })
+            .collect::<Vec<_>>();
+
+        let mut snapshot = Snapshot {
+            cpu,
+            memory,
+            disks,
+            disk_io: self.disk_io.clone(),
+            network: self.net_rates.clone(),
+            uptime_secs: System::uptime(),
+            processes: self.processes.clone(),
+            sustained_cpu: self.sustained.clone(),
+            startup: self.lifecycle.startup(),
+            power: self.lifecycle.power(),
+            is_admin: self.lifecycle.admin(),
+            os_name: self.os_name.clone(),
+            host_name: self.host_name.clone(),
+            collected_at: now_epoch(),
+            tips: Vec::new(),
+        };
+        snapshot.tips = core::tips::evaluate(&snapshot);
+        snapshot
+    }
+
+    pub fn process_name(&self, pid: u32) -> Option<String> {
+        self.processes
+            .iter()
+            .find(|process| process.pid == pid)
+            .map(|process| process.name.clone())
+    }
+
+    pub fn app_pids(&self, app: &str) -> Vec<u32> {
+        self.processes
+            .iter()
+            .filter(|process| process.app == app)
+            .map(|process| process.pid)
+            .collect()
+    }
+
+    pub fn app_label(&self, app: &str) -> Option<String> {
+        self.processes
+            .iter()
+            .find(|process| process.app == app)
+            .map(|process| process.app_label.clone())
+    }
+
+    pub fn power(&mut self) -> PowerInfo {
+        self.lifecycle.power()
+    }
+
+    pub fn set_power(&mut self, info: PowerInfo) {
+        self.lifecycle.set_power(info);
+    }
+
+    fn refresh_processes_if_due(&mut self) {
+        let now = Instant::now();
+        let elapsed = self
+            .last_process_refresh
+            .map(|last| now.duration_since(last))
+            .unwrap_or(PROCESS_REFRESH);
+        if elapsed < PROCESS_REFRESH && !self.processes.is_empty() {
+            return;
+        }
+        self.last_process_refresh = Some(now);
+        self.system.refresh_processes(ProcessesToUpdate::All, true);
+
+        let delta = elapsed.as_secs_f64().max(0.001);
+        let cores = self.system.cpus().len().max(1) as f32;
+        let visible = crate::winapi::visible_window_pids();
+        let connections = self.lifecycle.connection_counts();
+
+        let mut processes = Vec::with_capacity(self.system.processes().len());
+        let mut tracks: HashMap<u32, CpuTrack> = HashMap::new();
+        let mut read_per_sec = 0u64;
+        let mut write_per_sec = 0u64;
+
+        for (pid, process) in self.system.processes() {
+            let pid = pid.as_u32();
+            let exe = process.exe().map(|path| path.to_string_lossy().to_string());
+            let app = exe
+                .as_deref()
+                .and_then(|path| path.rsplit('\\').next())
+                .map(|name| name.to_lowercase())
+                .unwrap_or_else(|| process.name().to_string_lossy().to_lowercase());
+            let label = app_label(&app);
+            let usage = process.disk_usage();
+            let read_rate = (usage.read_bytes as f64 / delta) as u64;
+            let write_rate = (usage.written_bytes as f64 / delta) as u64;
+            read_per_sec = read_per_sec.saturating_add(read_rate);
+            write_per_sec = write_per_sec.saturating_add(write_rate);
+
+            let cpu = round1(process.cpu_usage() / cores);
+            if cpu >= SUSTAINED_THRESHOLD {
+                let track = tracks.entry(pid).or_insert_with(|| CpuTrack {
+                    name: process.name().to_string_lossy().to_string(),
+                    app_label: label.clone(),
+                    above_secs: 0.0,
+                    total_cpu: 0.0,
+                    samples: 0,
+                });
+                track.above_secs += delta;
+                track.total_cpu += f64::from(cpu);
+                track.samples += 1;
+            }
+
+            processes.push(ProcInfo {
+                pid,
+                name: process.name().to_string_lossy().to_string(),
+                exe,
+                app,
+                app_label: label,
+                cpu,
+                memory: process.memory(),
+                disk_read_total: usage.total_read_bytes,
+                disk_write_total: usage.total_written_bytes,
+                disk_read_per_sec: read_rate,
+                disk_write_per_sec: write_rate,
+                background: !visible.contains(&pid),
+                connections: connections.get(&pid).copied().unwrap_or(0),
+            });
+        }
+
+        processes.sort_by(|a, b| {
+            b.cpu
+                .total_cmp(&a.cpu)
+                .then_with(|| b.memory.cmp(&a.memory))
+        });
+        self.sustained = tracks
+            .iter()
+            .filter(|(_, track)| track.above_secs >= MIN_SUSTAINED_SECONDS as f64)
+            .map(|(pid, track)| SustainedCpu {
+                pid: *pid,
+                name: track.name.clone(),
+                app_label: track.app_label.clone(),
+                avg_cpu: round1((track.total_cpu / f64::from(track.samples.max(1))) as f32),
+                seconds: track.above_secs as u64,
+            })
+            .collect();
+        self.sustained
+            .sort_by(|a, b| b.avg_cpu.total_cmp(&a.avg_cpu));
+        self.tracks = tracks;
+        self.processes = processes;
+        self.disk_io = DiskIo {
+            read_per_sec,
+            write_per_sec,
+        };
+    }
+
+    fn refresh_network_if_due(&mut self) {
+        let now = Instant::now();
+        let elapsed = self
+            .last_network_refresh
+            .map(|last| now.duration_since(last))
+            .unwrap_or(Duration::ZERO);
+        if elapsed < NETWORK_REFRESH {
+            return;
+        }
+        self.last_network_refresh = Some(now);
+        self.networks.refresh(true);
+        let current = totals(&self.networks);
+        let seconds = elapsed.as_secs_f64().max(0.001);
+        let mut down = 0u64;
+        let mut up = 0u64;
+        for (name, (received, sent)) in &current {
+            if let Some((old_received, old_sent)) = self.net_totals.get(name) {
+                down = down.saturating_add(received.saturating_sub(*old_received));
+                up = up.saturating_add(sent.saturating_sub(*old_sent));
+            }
+        }
+        let total_down: u64 = current.values().map(|(received, _)| *received).sum();
+        let total_up: u64 = current.values().map(|(_, sent)| *sent).sum();
+        self.net_rates = NetStats {
+            down_per_sec: (down as f64 / seconds) as u64,
+            up_per_sec: (up as f64 / seconds) as u64,
+            total_down,
+            total_up,
+        };
+        self.net_totals = current;
+    }
+
+    fn refresh_disks_if_due(&mut self) {
+        let due = self
+            .last_disk_refresh
+            .map(|last| last.elapsed() >= DISK_REFRESH)
+            .unwrap_or(true);
+        if !due {
+            return;
+        }
+        self.last_disk_refresh = Some(Instant::now());
+        self.disks.refresh(true);
+    }
+}
+
+fn totals(networks: &Networks) -> HashMap<String, (u64, u64)> {
+    let mut totals = HashMap::new();
+    for (name, data) in networks.iter() {
+        totals.insert(
+            name.clone(),
+            (data.total_received(), data.total_transmitted()),
+        );
+    }
+    totals
+}
+
+fn app_label(app: &str) -> String {
+    let stem = app.strip_suffix(".exe").unwrap_or(app);
+    let mut chars = stem.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => "Unknown app".to_string(),
+    }
+}
+
+fn round1(value: f32) -> f32 {
+    (value * 10.0).round() / 10.0
+}
+
+fn now_epoch() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0)
+}
