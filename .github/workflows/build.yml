@@ -11,150 +11,95 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  VERSION: 0.3.0
 
 jobs:
   audit:
-    name: Dependency audit
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: dtolnay/rust-toolchain@stable
-
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-audit
-
-      - name: Audit Rust dependencies (RustSec)
-        run: cargo audit --deny warnings --file src-tauri/Cargo.lock
-
+      - run: cargo audit --deny warnings --file src-tauri/Cargo.lock
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-
-      - name: Install frontend dependencies from the lockfile
-        run: npm ci --no-audit --no-fund
-
-      - name: Audit frontend dependencies
-        run: npm audit --audit-level=high
+      - run: npm ci --no-audit --no-fund
+      - run: npm audit --audit-level=high
 
   checks:
-    name: Format, lint and tests
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
-
-      - name: Install frontend dependencies from the lockfile
-        run: npm ci --no-audit --no-fund
-
-      - name: Build frontend (needed by the Rust build)
-        run: npm run build
-
-      - name: Lint the frontend
-        run: npm run lint
-
-      - name: Check formatting
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: npm run lint
+      - name: Format
         working-directory: src-tauri
         run: cargo fmt --all -- --check
-
-      - name: Lint (warnings are errors)
+      - name: Clippy
         working-directory: src-tauri
         run: cargo clippy --locked --all-targets -- -D warnings
-
-      - name: Run tests (tip engine, temp safety, power parsing, stability)
+      - name: Tests
         working-directory: src-tauri
         run: cargo test --locked -- --nocapture
 
   windows:
-    name: Windows build and release
-    needs: [audit, checks]
     runs-on: windows-latest
+    needs: [audit, checks]
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-
       - uses: dtolnay/rust-toolchain@stable
-
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
-
-      - name: Install frontend dependencies from the lockfile
-        run: npm ci --no-audit --no-fund
-
-      - name: Build the Windows app (MSI and setup EXE)
+      - run: npm ci --no-audit --no-fund
+      - name: Build
         run: npm run tauri build
-
-      - name: Upload the Windows installers
-        uses: actions/upload-artifact@v4
+      - name: Portable zip
+        shell: pwsh
+        run: pwsh -File .github/portable.ps1
+      - name: Release files and notes
+        shell: bash
+        run: bash .github/release.sh
+      - uses: actions/upload-artifact@v4
         with:
           name: quadton-doctor-windows
           if-no-files-found: error
-          path: |
-            src-tauri/target/release/bundle/msi/*.msi
-            src-tauri/target/release/bundle/nsis/*.exe
-
-      - name: Point the v0.2.0 tag at this commit
+          path: release/*
+      - name: Tag
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         shell: bash
         run: |
-          git tag -f v0.2.0 "$GITHUB_SHA"
-          git push -f origin v0.2.0
-
-      - name: Attach the installers to release v0.2.0
+          git tag -f v0.3.0 "$GITHUB_SHA"
+          git push -f origin v0.3.0
+      - name: Release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.2.0
-          name: Quadton Doctor v0.2.0
-          body: |
-            Quadton Doctor 0.2.0: the brand release, still small and fast.
-
-            What is new:
-            - The real Quadton look: the yellow q icon, the wordmark, and Light and Dark themes
-              that follow Windows by default. The light theme uses a soft grey page with white
-              cards and a sky-blue accent. The dark theme uses banana yellow.
-            - Sparklines on the overview for the last 60 seconds of CPU, memory, disk and network.
-            - Top mover: the one process whose memory grew the most in the last minute.
-            - Self cost: what Quadton Doctor itself uses, shown on the overview.
-            - A tray icon with Open, Pause monitoring and Quit. Closing the window hides it to
-              the tray; the tray menu is the only way to quit.
-            - Refresh rate of 0.5, 1, 2 or 5 seconds, plus a pause button in the header.
-            - Process filters for only apps, hiding Windows processes, and one app group.
-              The choices are remembered.
-            - Right-click a process to copy a clean summary. Ctrl+F jumps to the search,
-              and Escape closes any dialog.
-            - A settings panel and an in-app diagnostics page with a copy button.
-
-            Still offline, still no telemetry, and still no new permissions. Every destructive
-            action needs a button press and a confirm that names the target.
-
-            Download the `.exe` (recommended) or the `.msi`, run it, and follow the installer.
-            Windows may show a SmartScreen warning because this build is not code-signed:
-            choose "More info" then "Run anyway".
-
-            If something goes wrong, run `Quadton Doctor.exe --diagnostics` from Command Prompt
-            or use Settings > Diagnostics, and include the output in your report.
+          tag_name: v0.3.0
+          name: Quadton Doctor v0.3.0
+          body_path: release-notes.md
           files: |
-            src-tauri/target/release/bundle/msi/*.msi
-            src-tauri/target/release/bundle/nsis/*.exe
+            release/Quadton.Doctor_0.3.0_x64-setup.exe
+            release/Quadton.Doctor_0.3.0_x64_en-US.msi
+            release/Quadton.Doctor_0.3.0_x64_portable.zip
