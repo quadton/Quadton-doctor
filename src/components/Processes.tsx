@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 
 import * as api from "../api";
 import { bytes, decimal, errorText, rate } from "../format";
-import type { ProcInfo, Settings, Snapshot } from "../types";
+import type { AppDetails, ProcInfo, Settings, Snapshot } from "../types";
 
 type SortKey = "cpu" | "memory" | "name" | "disk";
 type Direction = "asc" | "desc";
@@ -18,13 +18,15 @@ interface Props {
 }
 
 interface Group {
-  app: string;
+  key: string;
   label: string;
+  exe: string | null;
   count: number;
   cpu: number;
   memory: number;
   disk: number;
   names: string[];
+  processes: ProcInfo[];
 }
 
 interface Menu {
@@ -69,11 +71,22 @@ const WINDOWS_PROCESSES = new Set([
   "lsaiso.exe",
 ]);
 
+/** Icons and publishers are read once per exe and kept for the session. */
+const DETAIL_CACHE = new Map<string, AppDetails>();
+
 function cpuText(value: number): string {
   if (value >= 10) {
     return `${Math.round(value)}%`;
   }
   return `${decimal(value)}%`;
+}
+
+function appMemoryLabel(count: number): string {
+  return `${count} ${count === 1 ? "process" : "processes"}`;
+}
+
+function keyOf(process: ProcInfo): string {
+  return process.group_key || process.app;
 }
 
 function summary(process: ProcInfo): string {
@@ -97,8 +110,12 @@ export default function Processes({
   const [query, setQuery] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("cpu");
   const [direction, setDirection] = useState<Direction>("desc");
-  const [grouped, setGrouped] = useState(false);
   const [menu, setMenu] = useState<Menu | null>(null);
+  const [details, setDetails] = useState<Record<string, AppDetails>>(() => {
+    return Object.fromEntries(DETAIL_CACHE.entries());
+  });
+  const [selected, setSelected] = useState<number | null>(null);
+  const [openGroups, setOpenGroups] = useState<string[]>([]);
   const searchRef = useRef<HTMLInputElement>(null);
 
   const search = query.trim().toLowerCase();
@@ -171,27 +188,101 @@ export default function Processes({
     });
   }, [snapshot.processes, search, sortKey, direction, settings]);
 
+  // Group by the exe path, so two installs of one name stay two rows.
   const groups = useMemo(() => {
     const map = new Map<string, Group>();
     for (const process of rows) {
-      const group = map.get(process.app) ?? {
-        app: process.app,
+      const key = keyOf(process);
+      const group = map.get(key) ?? {
+        key,
         label: process.app_label,
+        exe: process.exe,
         count: 0,
         cpu: 0,
         memory: 0,
         disk: 0,
         names: [],
+        processes: [],
       };
       group.count += 1;
       group.cpu += process.cpu;
       group.memory += process.memory;
       group.disk += process.disk_read_per_sec + process.disk_write_per_sec;
       group.names.push(process.name);
-      map.set(process.app, group);
+      group.processes.push(process);
+      map.set(key, group);
     }
-    return [...map.values()].sort((a, b) => b.cpu - a.cpu || b.memory - a.memory);
+    const sign = direction === "asc" ? 1 : -1;
+    return [...map.values()].sort((a, b) => {
+      const order =
+        sortKey === "name"
+          ? a.label.localeCompare(b.label)
+          : sortKey === "cpu"
+            ? a.cpu - b.cpu
+            : sortKey === "memory"
+              ? a.memory - b.memory
+              : a.disk - b.disk;
+      return order * sign || b.memory - a.memory;
+    });
+  }, [rows, sortKey, direction]);
+
+  // Ask for the icons and publishers of the apps on screen, once each.
+  const exeKey = useMemo(() => {
+    const seen = new Set<string>();
+    const paths: string[] = [];
+    for (const process of rows) {
+      if (!process.exe) {
+        continue;
+      }
+      const key = process.exe.toLowerCase();
+      if (seen.has(key) || DETAIL_CACHE.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      paths.push(process.exe);
+      if (paths.length >= 80) {
+        break;
+      }
+    }
+    return paths.join("|");
   }, [rows]);
+
+  useEffect(() => {
+    const paths = exeKey.length > 0 ? exeKey.split("|") : [];
+    if (paths.length === 0) {
+      return;
+    }
+    let cancelled = false;
+    api
+      .getAppDetails(paths)
+      .then((map) => {
+        if (cancelled) {
+          return;
+        }
+        const next: Record<string, AppDetails> = {};
+        for (const [key, value] of Object.entries(map)) {
+          DETAIL_CACHE.set(key, value);
+          next[key] = value;
+        }
+        setDetails((previous) => ({ ...previous, ...next }));
+      })
+      .catch(() => {
+        // A failed read only means a placeholder icon. Never an error row.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [exeKey]);
+
+  // A selected process that was ended has no panel left to show.
+  useEffect(() => {
+    if (selected !== null && !snapshot.processes.some((process) => process.pid === selected)) {
+      setSelected(null);
+    }
+  }, [snapshot.processes, selected]);
+
+  const infoFor = (process: ProcInfo): AppDetails | undefined =>
+    process.exe ? details[process.exe.toLowerCase()] : undefined;
 
   const sort = (key: SortKey) => {
     if (key === sortKey) {
@@ -200,6 +291,14 @@ export default function Processes({
       setSortKey(key);
       setDirection(key === "name" ? "asc" : "desc");
     }
+  };
+
+  const toggleGroup = (key: string) => {
+    setOpenGroups((previous) =>
+      previous.includes(key)
+        ? previous.filter((entry) => entry !== key)
+        : [...previous, key],
+    );
   };
 
   const copy = async (process: ProcInfo) => {
@@ -211,6 +310,32 @@ export default function Processes({
       onNotice(errorText(error), false);
     }
   };
+
+  const selectedProcess =
+    selected === null
+      ? null
+      : snapshot.processes.find((process) => process.pid === selected) ?? null;
+
+  const header = (label: string, key: SortKey, numeric: boolean) => (
+    <th
+      key={key}
+      className={numeric ? "num" : ""}
+      aria-sort={
+        sortKey === key ? (direction === "asc" ? "ascending" : "descending") : "none"
+      }
+    >
+      <button
+        type="button"
+        className={`sort${sortKey === key ? " active" : ""}`}
+        onClick={() => sort(key)}
+      >
+        {label}
+        {sortKey === key && (
+          <span aria-hidden="true">{direction === "asc" ? " ↑" : " ↓"}</span>
+        )}
+      </button>
+    </th>
+  );
 
   return (
     <div className="processes">
@@ -261,8 +386,10 @@ export default function Processes({
         <label className="toggle">
           <input
             type="checkbox"
-            checked={grouped}
-            onChange={(event) => setGrouped(event.target.checked)}
+            checked={settings.group_by_app}
+            onChange={(event) =>
+              onSettingsChange({ group_by_app: event.target.checked })
+            }
           />
           Group by app
         </label>
@@ -271,70 +398,99 @@ export default function Processes({
         </span>
       </div>
 
-      {grouped ? (
+      {settings.group_by_app ? (
         <table className="table">
           <thead>
             <tr>
-              <th className="w-app">App</th>
+              {header("App", "name", false)}
               <th className="num">Processes</th>
-              <th className="num">CPU</th>
-              <th className="num">Memory</th>
-              <th className="num">Disk</th>
+              {header("CPU", "cpu", true)}
+              {header("Memory", "memory", true)}
+              {header("Disk", "disk", true)}
               <th className="w-action" aria-label="Action" />
             </tr>
           </thead>
           <tbody>
-            {groups.map((group) => (
-              <tr key={group.app}>
-                <td>
-                  <span className="proc-name">{group.label}</span>
-                  <span className="proc-app">{group.app}</span>
-                </td>
-                <td className="num">{group.count}</td>
-                <td className="num">{cpuText(group.cpu)}</td>
-                <td className="num">{bytes(group.memory)}</td>
-                <td className="num">{rate(group.disk)}</td>
-                <td className="w-action">
-                  <button
-                    type="button"
-                    className="button danger small"
-                    onClick={() => onEndApp(group.app, group.label, group.names)}
-                  >
-                    End app
-                  </button>
-                </td>
-              </tr>
-            ))}
+            {groups.map((group) => {
+              const open = openGroups.includes(group.key);
+              const detailsForGroup = group.exe ? details[group.exe.toLowerCase()] : undefined;
+              return (
+                <Fragment key={group.key}>
+                  <tr className={`group-row${open ? " open" : ""}`}>
+                    <td>
+                      <div className="proc-cell">
+                        <button
+                          type="button"
+                          className="group-toggle"
+                          aria-expanded={open}
+                          onClick={() => toggleGroup(group.key)}
+                        >
+                          <span aria-hidden="true">{open ? "▾" : "▸"}</span>
+                          <AppIcon details={detailsForGroup} />
+                          <span className="proc-name">
+                            {group.label} · {appMemoryLabel(group.count)}
+                          </span>
+                        </button>
+                      </div>
+                      <span className="proc-app">{group.exe ?? group.key}</span>
+                    </td>
+                    <td className="num">{group.count}</td>
+                    <td className="num">{cpuText(group.cpu)}</td>
+                    <td className="num">{bytes(group.memory)}</td>
+                    <td className="num">{rate(group.disk)}</td>
+                    <td className="w-action">
+                      <button
+                        type="button"
+                        className="button danger small"
+                        onClick={() => onEndApp(group.key, group.label, group.names)}
+                      >
+                        End app
+                      </button>
+                    </td>
+                  </tr>
+                  {open &&
+                    group.processes.map((process) => (
+                      <tr key={`${group.key}-${process.pid}`} className="group-member">
+                        <td colSpan={2}>
+                          <div className="proc-cell member">
+                            <AppIcon details={infoFor(process)} />
+                            <div>
+                              <span className="proc-name">{process.name}</span>
+                              <span className="proc-app">
+                                PID {process.pid}
+                                {process.background ? " · background" : ""}
+                              </span>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="num">{cpuText(process.cpu)}</td>
+                        <td className="num">{bytes(process.memory)}</td>
+                        <td className="num">
+                          {rate(process.disk_read_per_sec + process.disk_write_per_sec)}
+                        </td>
+                        <td className="w-action">
+                          <button
+                            type="button"
+                            className="button ghost small"
+                            onClick={() =>
+                              onEndProcess(process.pid, process.name, process.app_label)
+                            }
+                          >
+                            End task
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                </Fragment>
+              );
+            })}
           </tbody>
         </table>
       ) : (
         <table className="table">
           <thead>
             <tr>
-              {COLUMNS.map((column) => (
-                <th
-                  key={column.key}
-                  className={column.numeric ? "num" : ""}
-                  aria-sort={
-                    sortKey === column.key
-                      ? direction === "asc"
-                        ? "ascending"
-                        : "descending"
-                      : "none"
-                  }
-                >
-                  <button
-                    type="button"
-                    className={`sort${sortKey === column.key ? " active" : ""}`}
-                    onClick={() => sort(column.key)}
-                  >
-                    {column.label}
-                    {sortKey === column.key && (
-                      <span aria-hidden="true">{direction === "asc" ? " ↑" : " ↓"}</span>
-                    )}
-                  </button>
-                </th>
-              ))}
+              {COLUMNS.map((column) => header(column.label, column.key, column.numeric))}
               <th className="num">PID</th>
               <th className="num">Disk read / write</th>
               <th className="w-action" aria-label="Action" />
@@ -345,6 +501,9 @@ export default function Processes({
               <Row
                 key={process.pid}
                 process={process}
+                details={infoFor(process)}
+                selected={process.pid === selected}
+                onSelect={() => setSelected(process.pid)}
                 onEndProcess={onEndProcess}
                 onMenu={(event) => {
                   event.preventDefault();
@@ -358,6 +517,63 @@ export default function Processes({
 
       {rows.length === 0 && (
         <p className="empty-inline">No process matches the search and filters.</p>
+      )}
+
+      {selectedProcess && (
+        <section className="panel process-details">
+          <div className="panel-head">
+            <h2>App details</h2>
+            <button
+              type="button"
+              className="link"
+              onClick={() => setSelected(null)}
+            >
+              Close
+            </button>
+          </div>
+          <dl className="detail-grid">
+            <div>
+              <dt>Process</dt>
+              <dd>{selectedProcess.name}</dd>
+            </div>
+            <div>
+              <dt>App</dt>
+              <dd>{selectedProcess.app_label}</dd>
+            </div>
+            <div>
+              <dt>Publisher</dt>
+              <dd>{detailText(infoFor(selectedProcess)?.publisher)}</dd>
+            </div>
+            <div>
+              <dt>PID</dt>
+              <dd>{selectedProcess.pid}</dd>
+            </div>
+            <div>
+              <dt>CPU</dt>
+              <dd>{cpuText(selectedProcess.cpu)}</dd>
+            </div>
+            <div>
+              <dt>Memory</dt>
+              <dd>{bytes(selectedProcess.memory)}</dd>
+            </div>
+            <div>
+              <dt>Open connections</dt>
+              <dd>{selectedProcess.connections}</dd>
+            </div>
+            <div>
+              <dt>Running in the background</dt>
+              <dd>{selectedProcess.background ? "Yes" : "No, it has a window"}</dd>
+            </div>
+            <div className="wide">
+              <dt>File</dt>
+              <dd className="path">{selectedProcess.exe ?? "Not available"}</dd>
+            </div>
+          </dl>
+          <p className="card-note">
+            The publisher comes from the file's own version information. A protected
+            process may not share it; that is shown as not available, not as an error.
+          </p>
+        </section>
       )}
 
       <p className="hint">
@@ -382,23 +598,50 @@ export default function Processes({
   );
 }
 
+function detailText(value: string | null | undefined): string {
+  return value && value.trim().length > 0 ? value : "Not available";
+}
+
+/** The exe icon, or a calm grey placeholder when the file cannot be read. */
+function AppIcon({ details }: { details?: AppDetails }) {
+  if (details?.icon) {
+    return <img className="app-icon" src={details.icon} alt="" />;
+  }
+  return <span className="app-icon placeholder" aria-hidden="true" />;
+}
+
 function Row({
   process,
+  details,
+  selected,
+  onSelect,
   onEndProcess,
   onMenu,
 }: {
   process: ProcInfo;
+  details?: AppDetails;
+  selected: boolean;
+  onSelect: () => void;
   onEndProcess: Props["onEndProcess"];
   onMenu: (event: React.MouseEvent<HTMLTableRowElement>) => void;
 }) {
   return (
-    <tr onContextMenu={onMenu}>
+    <tr
+      onContextMenu={onMenu}
+      onClick={onSelect}
+      className={selected ? "selected" : ""}
+    >
       <td>
-        <span className="proc-name">{process.name}</span>
-        <span className="proc-app">
-          {process.app_label}
-          {process.background ? " · background" : ""}
-        </span>
+        <div className="proc-cell">
+          <AppIcon details={details} />
+          <div>
+            <span className="proc-name">{process.name}</span>
+            <span className="proc-app">
+              {process.app_label}
+              {process.background ? " · background" : ""}
+            </span>
+          </div>
+        </div>
       </td>
       <td className="num">{cpuText(process.cpu)}</td>
       <td className="num">{bytes(process.memory)}</td>

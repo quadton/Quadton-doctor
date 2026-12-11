@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import * as api from "./api";
 import AdminDialog from "./components/AdminDialog";
@@ -9,13 +9,16 @@ import Processes from "./components/Processes";
 import SettingsPanel from "./components/Settings";
 import Tips from "./components/Tips";
 import { errorText } from "./format";
+import { buildReport } from "./report";
 import type {
   AdminRequest,
   ConfirmRequest,
+  RunResult,
   Settings,
   Snapshot,
   Status,
   TipAction,
+  UpdateInfo,
 } from "./types";
 
 export type Tab = "overview" | "processes" | "tips" | "fixes" | "settings";
@@ -41,6 +44,22 @@ const SUBTITLES: Record<Tab, string> = {
   settings: "Theme, refresh rate, tips and diagnostics. Saved on this PC only.",
 };
 
+const WIPE_MS = 340;
+
+/** A downward colour wipe for a theme change. Never on start, never if reduced motion is on. */
+function animateThemeChange(dark: boolean) {
+  const root = document.documentElement;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    return;
+  }
+  root.classList.remove("theme-animating");
+  root.dataset.wipe = dark ? "dark" : "light";
+  // Read a layout value so the class re-add restarts the animation.
+  void root.offsetWidth;
+  root.classList.add("theme-animating");
+  window.setTimeout(() => root.classList.remove("theme-animating"), WIPE_MS);
+}
+
 export default function App() {
   const [tab, setTab] = useState<Tab>("overview");
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
@@ -51,6 +70,10 @@ export default function App() {
   const [admin, setAdmin] = useState<AdminRequest | null>(null);
   const [result, setResult] = useState<ResultMessage | null>(null);
   const [focusSignal, setFocusSignal] = useState(0);
+  const [update, setUpdate] = useState<UpdateInfo | null>(null);
+
+  // The last snapshot, read by the before-and-after measurement.
+  const snapshotRef = useRef<Snapshot | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -72,6 +95,7 @@ export default function App() {
   }, []);
 
   // Follow Windows unless the owner picked Light or Dark.
+  const firstTheme = useRef(true);
   useEffect(() => {
     if (!settings) {
       return;
@@ -81,9 +105,18 @@ export default function App() {
       const dark =
         settings.theme === "dark" ||
         (settings.theme === "system" && media.matches);
-      document.documentElement.dataset.theme = dark ? "dark" : "light";
+      const next = dark ? "dark" : "light";
+      const current = document.documentElement.dataset.theme;
+      if (current === next) {
+        return;
+      }
+      if (!firstTheme.current) {
+        animateThemeChange(dark);
+      }
+      document.documentElement.dataset.theme = next;
     };
     apply();
+    firstTheme.current = false;
     media.addEventListener("change", apply);
     return () => media.removeEventListener("change", apply);
   }, [settings]);
@@ -97,6 +130,7 @@ export default function App() {
       try {
         const next = await api.getSnapshot();
         if (!cancelled) {
+          snapshotRef.current = next;
           setSnapshot(next);
           setLiveError(null);
         }
@@ -118,6 +152,27 @@ export default function App() {
       window.clearInterval(timer);
     };
   }, [settings]);
+
+  // One quiet update check per start, at most once a day, silent on any failure.
+  useEffect(() => {
+    if (!settings?.update_check) {
+      return;
+    }
+    let cancelled = false;
+    api
+      .checkUpdate()
+      .then((info) => {
+        if (!cancelled) {
+          setUpdate(info);
+        }
+      })
+      .catch(() => {
+        // Offline or refused: say nothing.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [settings?.update_check]);
 
   const refreshStatus = useCallback(async () => {
     try {
@@ -159,6 +214,7 @@ export default function App() {
     try {
       await api.setPaused(next);
       const fresh = await api.getSnapshot();
+      snapshotRef.current = fresh;
       setSnapshot(fresh);
     } catch (error) {
       setLiveError(errorText(error));
@@ -178,11 +234,43 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const runAction = useCallback(
-    async (run: () => Promise<string>) => {
+  /**
+   * Take the reading, run the fix, take the reading again, and add the short
+   * result line. Both readings come from the same snapshot code.
+   */
+  const measured = useCallback(
+    async (run: () => Promise<RunResult>): Promise<RunResult> => {
+      const before = snapshotRef.current;
+      const outcome = await run();
+      let after: Snapshot | null = null;
       try {
-        const text = await run();
-        setResult({ ok: true, text });
+        after = await api.getSnapshot();
+        snapshotRef.current = after;
+        setSnapshot(after);
+      } catch {
+        // Keep the words; numbers are optional.
+      }
+      if (!before || !after) {
+        return outcome;
+      }
+      try {
+        const report = await api.describeFix(before, after, outcome.freed ?? null);
+        if (!report.measured) {
+          return outcome;
+        }
+        return { ...outcome, text: `${outcome.text} ${report.line}` };
+      } catch {
+        return outcome;
+      }
+    },
+    [],
+  );
+
+  const runAction = useCallback(
+    async (run: () => Promise<RunResult>) => {
+      try {
+        const outcome = await measured(run);
+        setResult({ ok: true, text: outcome.text });
       } catch (error) {
         const text = errorText(error);
         setResult({ ok: false, text });
@@ -195,19 +283,25 @@ export default function App() {
       }
       void refreshStatus();
     },
-    [refreshStatus],
+    [measured, refreshStatus],
   );
 
-  const askEndProcess = useCallback((pid: number, name: string, appLabel: string) => {
-    setConfirm({
-      title: `End ${name}?`,
-      body: `This closes ${appLabel}. Anything ${name} has not saved will be lost.`,
-      detail: [`Process: ${name}`, `PID: ${pid}`, `App: ${appLabel}`],
-      confirmLabel: "End task",
-      danger: true,
-      run: () => api.endProcess(pid, name),
-    });
-  }, []);
+  const askEndProcess = useCallback(
+    (pid: number, name: string, appLabel: string) => {
+      setConfirm({
+        title: `End ${name}?`,
+        body: `This closes ${appLabel}. Anything ${name} has not saved will be lost.`,
+        detail: [`Process: ${name}`, `PID: ${pid}`, `App: ${appLabel}`],
+        confirmLabel: "End task",
+        danger: true,
+        run: () =>
+          measured(async () => ({
+            text: await api.endProcess(pid, name),
+          })),
+      });
+    },
+    [measured],
+  );
 
   const askEndApp = useCallback(
     (app: string, label: string, names: string[]) => {
@@ -218,16 +312,19 @@ export default function App() {
         detail: names.slice(0, 10),
         confirmLabel: count === 1 ? "End 1 process" : `End ${count} processes`,
         danger: true,
-        run: async () => {
-          const group = await api.endApp(app);
-          const failures = group.failures.length
-            ? ` ${group.failures.length} could not be ended. ${group.failures[0]}`
-            : "";
-          return `Ended ${group.ended} of ${group.total} ${label} processes.${failures}`;
-        },
+        run: () =>
+          measured(async () => {
+            const group = await api.endApp(app);
+            const failures = group.failures.length
+              ? ` ${group.failures.length} could not be ended. ${group.failures[0]}`
+              : "";
+            return {
+              text: `Ended ${group.ended} of ${group.total} ${label} processes.${failures}`,
+            };
+          }),
       });
     },
-    [],
+    [measured],
   );
 
   const askRestartExplorer = useCallback(() => {
@@ -236,8 +333,22 @@ export default function App() {
       body: "Windows restarts the desktop and taskbar. The taskbar will blink for a few seconds. Open apps keep running.",
       detail: ["Fix: Restart Explorer", "Effect: the taskbar and desktop icons restart"],
       confirmLabel: "Restart Explorer",
-      run: () => api.restartExplorer(),
+      run: () =>
+        measured(async () => ({ text: await api.restartExplorer() })),
     });
+  }, [measured]);
+
+  const copyReport = useCallback(async () => {
+    const current = snapshotRef.current;
+    if (!current) {
+      return;
+    }
+    try {
+      await api.copySummary(buildReport(current));
+      setResult({ ok: true, text: "Full report copied to the clipboard." });
+    } catch (error) {
+      setResult({ ok: false, text: errorText(error) });
+    }
   }, []);
 
   const handleTipAction = useCallback(
@@ -258,7 +369,9 @@ export default function App() {
           break;
         }
         case "open_startup":
-          void runAction(api.openStartupSettings);
+          void runAction(async () => ({
+            text: await api.openStartupSettings(),
+          }));
           break;
         case "open_fixes":
           setTab("fixes");
@@ -313,7 +426,7 @@ export default function App() {
           ))}
         </nav>
         <div className="sidebar-foot">
-          <p>Works offline. Nothing leaves this PC.</p>
+          <p>Works offline. The only network call is an optional update check.</p>
           {snapshot && (
             <p className="self-cost">
               Quadton Doctor: {formatBytes(snapshot.self_cost.memory)},{" "}
@@ -335,6 +448,18 @@ export default function App() {
           <div>
             <h1>{TITLES[tab]}</h1>
             <p className="subtitle">{SUBTITLES[tab]}</p>
+            {update && (
+              <p className="update-line">
+                Version {update.version} is available.{" "}
+                <button
+                  type="button"
+                  className="link"
+                  onClick={() => void api.openRelease(update.url).catch(() => undefined)}
+                >
+                  See what is new
+                </button>
+              </p>
+            )}
           </div>
           <div className="topbar-actions">
             <button
@@ -372,7 +497,11 @@ export default function App() {
         <div className="page">
           {!snapshot && !liveError && <div className="empty">Reading this PC…</div>}
           {snapshot && tab === "overview" && (
-            <Overview snapshot={snapshot} onOpen={setTab} />
+            <Overview
+              snapshot={snapshot}
+              onOpen={setTab}
+              onCopyReport={() => void copyReport()}
+            />
           )}
           {snapshot && tab === "processes" && settings && (
             <Processes

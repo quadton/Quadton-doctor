@@ -10,6 +10,13 @@ use windows_sys::Win32::Foundation::{
 use windows_sys::Win32::NetworkManagement::IpHelper::{
     GetExtendedTcpTable, MIB_TCPTABLE_OWNER_PID, TCP_TABLE_OWNER_PID_ALL,
 };
+use windows_sys::Win32::Networking::WinHttp::{
+    WinHttpAddRequestHeaders, WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest,
+    WinHttpQueryDataAvailable, WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse,
+    WinHttpSendRequest, WinHttpSetTimeouts, INTERNET_DEFAULT_HTTPS_PORT,
+    WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_ADDREQ_FLAG_ADD, WINHTTP_ADDREQ_FLAG_REPLACE,
+    WINHTTP_FLAG_SECURE, WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE,
+};
 use windows_sys::Win32::Networking::WinSock::AF_INET;
 use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
@@ -232,6 +239,156 @@ pub fn copy_text(text: &str) -> Result<(), String> {
         }
         // The clipboard owns the memory now; do not free it here.
         CloseClipboard();
+    }
+    Ok(())
+}
+
+/// One HTTPS GET, with short timeouts and a cap on the body size.
+///
+/// Only the update check uses this, and only for the GitHub releases API. The
+/// frontend has no network permission at all: the request is made here, and
+/// only the version number and the link are given to the UI.
+pub fn https_get(host: &str, path: &str, headers: &str) -> Result<(u16, String), String> {
+    const MAX_BODY: usize = 512 * 1024;
+    let agent = wide("Quadton Doctor updater");
+    let host_w = wide(host);
+    let path_w = wide(path);
+    let verb = wide("GET");
+    let headers_w = wide(headers);
+
+    // SAFETY: every WinHTTP handle is created here, checked for null, and
+    // closed on every path before the function returns. All strings are
+    // null-terminated buffers that outlive the calls. The read buffer is sized
+    // from the byte count Windows reported and only that many bytes are used.
+    unsafe {
+        let session = WinHttpOpen(
+            agent.as_ptr(),
+            WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+            std::ptr::null(),
+            std::ptr::null(),
+            0,
+        );
+        if session.is_null() {
+            return Err("Windows could not start a network request.".to_string());
+        }
+        WinHttpSetTimeouts(session, 3_000, 3_000, 3_000, 6_000);
+
+        let connect = WinHttpConnect(session, host_w.as_ptr(), INTERNET_DEFAULT_HTTPS_PORT, 0);
+        if connect.is_null() {
+            let _ = WinHttpCloseHandle(session);
+            return Err("Windows could not reach the update server.".to_string());
+        }
+
+        let request = WinHttpOpenRequest(
+            connect,
+            verb.as_ptr(),
+            path_w.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null(),
+            WINHTTP_FLAG_SECURE,
+        );
+        if request.is_null() {
+            let _ = WinHttpCloseHandle(connect);
+            let _ = WinHttpCloseHandle(session);
+            return Err("Windows could not build the update request.".to_string());
+        }
+
+        let failed = |message: &str| -> Result<(u16, String), String> {
+            let _ = WinHttpCloseHandle(request);
+            let _ = WinHttpCloseHandle(connect);
+            let _ = WinHttpCloseHandle(session);
+            Err(message.to_string())
+        };
+
+        // u32::MAX means "this header string is null-terminated".
+        WinHttpAddRequestHeaders(
+            request,
+            headers_w.as_ptr(),
+            u32::MAX,
+            WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE,
+        );
+
+        if WinHttpSendRequest(request, std::ptr::null(), 0, std::ptr::null(), 0, 0, 0) == 0 {
+            return failed("Windows could not send the update request.");
+        }
+        if WinHttpReceiveResponse(request, std::ptr::null_mut()) == 0 {
+            return failed("The update server did not answer.");
+        }
+
+        let mut status: u32 = 0;
+        let mut status_len = std::mem::size_of::<u32>() as u32;
+        if WinHttpQueryHeaders(
+            request,
+            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+            std::ptr::null(),
+            &mut status as *mut u32 as *mut _,
+            &mut status_len,
+            std::ptr::null_mut(),
+        ) == 0
+        {
+            return failed("The update server sent no status.");
+        }
+
+        let mut body: Vec<u8> = Vec::new();
+        loop {
+            let mut available: u32 = 0;
+            if WinHttpQueryDataAvailable(request, &mut available) == 0 {
+                return failed("The update answer stopped early.");
+            }
+            if available == 0 {
+                break;
+            }
+            let mut chunk = vec![0u8; available.min(64 * 1024) as usize];
+            let mut read: u32 = 0;
+            if WinHttpReadData(
+                request,
+                chunk.as_mut_ptr() as *mut _,
+                chunk.len() as u32,
+                &mut read,
+            ) == 0
+            {
+                return failed("The update answer could not be read.");
+            }
+            if read == 0 {
+                break;
+            }
+            body.extend_from_slice(&chunk[..read as usize]);
+            if body.len() > MAX_BODY {
+                break;
+            }
+        }
+
+        let _ = WinHttpCloseHandle(request);
+        let _ = WinHttpCloseHandle(connect);
+        let _ = WinHttpCloseHandle(session);
+        Ok((status as u16, String::from_utf8_lossy(&body).to_string()))
+    }
+}
+
+/// Open a release page in the default browser. Only Quadton Doctor's own
+/// GitHub release pages are accepted, so this can never launch anything else.
+pub fn open_release(url: &str) -> Result<(), String> {
+    const PREFIX: &str = "https://github.com/quadton/Quadton-doctor/releases/";
+    if !url.starts_with(PREFIX) || url.len() > 300 || url.chars().any(char::is_whitespace) {
+        return Err("That link is not a Quadton Doctor release page.".to_string());
+    }
+    let verb = wide("open");
+    let file = wide(url);
+    // SAFETY: both strings are null-terminated buffers that live until the call
+    // returns; a null parent window and working folder are allowed.
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            verb.as_ptr(),
+            file.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if (result as isize) <= 32 {
+        return Err("Windows could not open the browser.".to_string());
     }
     Ok(())
 }

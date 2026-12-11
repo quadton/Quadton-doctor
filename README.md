@@ -6,33 +6,46 @@ A calm system doctor for Windows. It shows what the PC is doing, explains in pla
 English what is wrong, and offers safe one-click fixes. It is a friendlier Task
 Manager for people who do not know what a PID is.
 
-**Everything runs on your PC. Quadton Doctor never connects to the internet.** No
-telemetry, no analytics, no AI service, no update check.
+**Everything runs on your PC.** No telemetry, no analytics, no AI service. The only
+network call is an optional once-a-day check for a newer version, which asks the
+public GitHub releases API for a version number and nothing else. It can be turned
+off in Settings.
 
-## What is new in 0.2.0
+## What is new in 0.3.0
 
-- The real Quadton look: the yellow q icon, the wordmark, and Light and Dark themes
-  that follow Windows by default. The light theme uses a soft grey page with white
-  cards and a sky-blue accent. The dark theme uses banana yellow (#FBD020).
-- Sparklines for the last 60 seconds of CPU, memory, disk and network. They live in
-  memory only: no files, no database.
-- Top mover: the process whose memory grew most in the last minute, with the number.
-- Self cost: what Quadton Doctor itself uses, read from its own process.
-- A tray icon with Open, Pause monitoring and Quit. Closing the window hides it to the
-  tray; the tray menu is the only way to quit.
-- Refresh rate of 0.5, 1, 2 or 5 seconds, plus a pause button in the header.
-- Process filters: only apps, hide Windows processes, and one app group. Remembered.
-- Right-click a process to copy a clean summary. Ctrl+F focuses the search; Escape
-  closes any dialog or panel.
-- A settings panel with a mute switch per tip type, and an in-app diagnostics page
-  with the same report as `--diagnostics` and a copy button.
+- A plain answer at the top of the overview: "Why is my PC slow right now?" One short
+  sentence from the live numbers, or "Nothing looks wrong right now. CPU 8%, memory
+  41%." Missing data is stated, never guessed.
+- App icons from each program's own exe, read once and cached. Unreadable icons get a
+  neutral grey placeholder, never an error row.
+- App details on click: the publisher from the exe version information, the file path,
+  connections and more.
+- Group by app as a saved setting: one row per app with the count and the totals, and a
+  chevron to open the single processes. Grouped by exe name and path. The flat list is
+  still the default.
+- Before and after numbers on every fix, from the same measurement code, for example
+  "Freed 1.8 GB on disk. Memory dropped 220 MB." A change with no number is described
+  in words.
+- A smooth theme change: the colours fade and a soft band moves down the screen over
+  about a third of a second. Windows reduce motion makes it instant, and starting the
+  app never animates.
+- A portable zip with no installer, and an optional `portable` marker file that keeps
+  the settings next to the exe.
+- A quiet update check with a small line and a link to the release page. Nothing is
+  downloaded or installed.
+- Copy full report on the overview, and the read-only startup app list in the Fixes tab.
 
-Settings live in one file, `%APPDATA%\QuadtonDoctor\settings.json`. No registry
-writes, no autostart entry, nothing outside that folder.
+Settings live in one file, `%APPDATA%\QuadtonDoctor\settings.json`, or next to the exe
+for a portable copy. No registry writes, no autostart entry, nothing else outside that
+folder.
+
+See [SECURITY.md](SECURITY.md) for how to check a download and what to do at the
+SmartScreen prompt.
 
 ## Features
 
 **Overview**
+- A plain answer to "Why is my PC slow right now?" above the numbers, in larger text
 - CPU use for the whole PC and for each core
 - Memory used and installed, including virtual memory
 - Disk free space per drive and live disk read/write speed
@@ -45,7 +58,10 @@ writes, no autostart entry, nothing outside that folder.
 - Live table of every process: name, PID, CPU, memory, disk read/write, and the app it
   belongs to
 - One-click sort by CPU, memory, disk or name; search by name or PID
-- Optional grouping by app, so all 20 browser processes are one row
+- App icon next to each name, from the exe file, cached by path
+- Optional grouping by app: one row with the count and the total CPU and memory,
+  openable to show the single processes inside
+- Click a process for details, including the publisher from the exe version information
 - Background processes are marked, using visible windows to tell them apart
 
 **End a task**
@@ -78,6 +94,11 @@ Rules in v1:
 - **Restart Explorer** – with a warning that the taskbar will blink.
 - **End a process** – from the Processes page, with the confirm dialog.
 
+Every fix takes a reading before it runs and a reading after, then adds a short
+result line: "Freed 1.8 GB on disk. Memory dropped 220 MB. CPU 18% → 4%." Both
+readings come from the same collector. A fix that has no number, like a power plan
+change, explains what changed in words.
+
 Fixes that may need administrator rights carry a small "needs admin" badge. Without
 rights, the app explains why, offers to restart itself with rights, and never tries to
 bypass the Windows prompt. Rights are not remembered after the app closes.
@@ -85,13 +106,18 @@ bypass the Windows prompt. Rights are not remembered after the app closes.
 ## Install the built app
 
 1. Open the [latest release](https://github.com/quadton/Quadton-doctor/releases/latest).
-2. Download `Quadton Doctor_0.2.0_x64-setup.exe` (recommended) or the `.msi`.
-3. Run it. Windows SmartScreen may warn because the build is not code-signed: choose
+2. Download `Quadton Doctor_0.3.0_x64-setup.exe` (recommended) or the `.msi`.
+3. Check the SHA-256 against the value in the release notes (see [SECURITY.md](SECURITY.md)).
+4. Run it. Windows SmartScreen may warn because the build is not code-signed: choose
    **More info**, then **Run anyway**.
-4. Start **Quadton Doctor** from the Start menu.
+5. Start **Quadton Doctor** from the Start menu.
 
 Requirements: Windows 10 or 11 on x64. The installer is per-user by default and does
 not need admin.
+
+The portable zip needs no installer. Unzip it anywhere and run `Quadton Doctor.exe`. It
+ships with a file named `portable`, which keeps the settings in that folder. Delete the
+file to use `%APPDATA%\QuadtonDoctor` again.
 
 ## Build from source
 
@@ -130,6 +156,11 @@ One test fails if a single collection pass takes 15 ms or more (median of 30 pas
 and another fails if the process list, CPU tracks, sparkline history or per-process
 memory baselines grow without bound.
 
+The rules that decide something for you have their own tests in `src-tauri/core`: the
+"why slow" answer (memory, disk, CPU, low disk, missing data), the before-and-after
+line, the release version comparison and the once-a-day rule, the group key, the
+settings defaults for old files, and the portable settings folder.
+
 `Cargo.lock` and `package-lock.json` are committed on purpose. An unsigned binary
 must build from the exact dependency versions that were tested, not from whatever
 is newest on build day.
@@ -157,7 +188,7 @@ src-tauri/core/         pure logic: data model, tip rules, temp path safety
 - No `unwrap()` on anything that can fail at runtime; missing data becomes "not
   available" in the UI.
 
-## Known limits in 0.2.0
+## Known limits in 0.3.0
 
 - Windows reports no per-app byte counts, so the network tip combines the total speed
   with the number of open TCP connections for each app. The tip says so in its evidence.
@@ -166,7 +197,13 @@ src-tauri/core/         pure logic: data model, tip rules, temp path safety
 - The power plan change usually needs administrator rights; the app asks Windows for
   them by relaunching when you agree.
 - The installers are unsigned, so Windows SmartScreen shows a warning on first run.
+  The app is new, so Windows may warn until it has enough downloads.
 - Process CPU is shown as a share of the whole PC, like Task Manager's default view.
+- Windows has no one true "disk busy" figure, so the disk activity and the disk part of
+  the slow answer use the bytes moving per second, and say so.
+- A protected process may hide its icon and publisher; the app shows a placeholder and
+  "Not available".
+- The update check only tells you about a new version. It does not download anything.
 
 ## Diagnostics
 
@@ -185,14 +222,16 @@ upload, no file written.
 
 ## Security notes
 
-- **Offline by design.** The app has no HTTP client, no updater and no telemetry.
-  The only network use is Windows WebView2 loading the files bundled in the app.
-  Network speed and connection counts come from local Windows counters; nothing is
-  sent.
+- **One network call, in Rust.** The optional update check asks the GitHub releases
+  API for the latest version tag through WinHTTP, at most once a day. It sends no data
+  about this PC, downloads nothing, and stays silent on any failure. The webview has no
+  network permission. Network speed and connection counts come from local Windows
+  counters; nothing is sent.
 - **Unsigned binary.** Windows SmartScreen shows "Windows protected your PC" on
   first run because no code-signing certificate is used. Choose **More info** then
   **Run anyway**. A signed build needs a paid certificate; until then, check the
-  download against the SHA-256 shown on the release page.
+  download against the SHA-256 in the release notes. [SECURITY.md](SECURITY.md) has the
+  exact steps.
 - **Administrator rights.** Admin is used only for the power plan change and for
   ending a process Windows protects. The app asks Windows for elevation by
   relaunching itself; it never stores or reuses rights after it closes.

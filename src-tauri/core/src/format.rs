@@ -21,6 +21,36 @@ pub fn percent(value: f32) -> String {
     format!("{:.0}%", value.clamp(0.0, 100.0))
 }
 
+/// A byte rate, for example "4.1 MB/s".
+pub fn rate(value: u64) -> String {
+    format!("{}/s", bytes(value))
+}
+
+/// Standard base64 with padding. Used to hand small PNG icons to the webview
+/// without a JSON array of bytes.
+pub fn base64_encode(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let first = chunk[0];
+        let second = chunk.get(1).copied().unwrap_or(0);
+        let third = chunk.get(2).copied().unwrap_or(0);
+        out.push(TABLE[(first >> 2) as usize] as char);
+        out.push(TABLE[(((first & 0b11) << 4) | (second >> 4)) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[(((second & 0b1111) << 2) | (third >> 6)) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(third & 0b111111) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
 /// A short display name for an executable name. Empty or odd names fall back
 /// to a readable label instead of an empty string.
 pub fn app_label(app: &str) -> String {
@@ -93,6 +123,24 @@ mod tests {
         assert_eq!(app_label("   "), "Unknown app");
         assert_eq!(app_label(".exe"), "Unknown app");
         assert_eq!(app_label("\u{FFFD}.exe"), "\u{FFFD}");
+    }
+
+    #[test]
+    fn formats_rates() {
+        assert_eq!(rate(0), "0 B/s");
+        assert_eq!(rate(4 * 1024 * 1024), "4.0 MB/s");
+    }
+
+    #[test]
+    fn encodes_base64_for_every_padding_case() {
+        assert_eq!(base64_encode(b""), "");
+        assert_eq!(base64_encode(b"f"), "Zg==");
+        assert_eq!(base64_encode(b"fo"), "Zm8=");
+        assert_eq!(base64_encode(b"foo"), "Zm9v");
+        assert_eq!(base64_encode(b"foob"), "Zm9vYg==");
+        assert_eq!(base64_encode(b"fooba"), "Zm9vYmE=");
+        assert_eq!(base64_encode(b"foobar"), "Zm9vYmFy");
+        assert_eq!(base64_encode(&[0, 255, 16]), "AP8Q");
     }
 
     #[test]

@@ -145,8 +145,10 @@ impl Collector {
             top_mover: None,
             self_cost: SelfCost::default(),
             paused: false,
+            why: quadton_core::why::WhyAnswer::default(),
         };
         snapshot.tips = core::tips::evaluate(&snapshot);
+        snapshot.why = core::why::answer(&snapshot);
         snapshot.self_cost = self.self_cost();
         snapshot.top_mover = self.top_mover.clone();
 
@@ -200,18 +202,20 @@ impl Collector {
             .map(|process| process.name.clone())
     }
 
-    pub fn app_pids(&self, app: &str) -> Vec<u32> {
+    /// Accept either the exe name ("chrome.exe") or the full group key (the
+    /// exe path), so one install of an app can be ended on its own.
+    pub fn app_pids(&self, key: &str) -> Vec<u32> {
         self.processes
             .iter()
-            .filter(|process| process.app == app)
+            .filter(|process| process.app == key || process.group_key == key)
             .map(|process| process.pid)
             .collect()
     }
 
-    pub fn app_label(&self, app: &str) -> Option<String> {
+    pub fn app_label(&self, key: &str) -> Option<String> {
         self.processes
             .iter()
-            .find(|process| process.app == app)
+            .find(|process| process.app == key || process.group_key == key)
             .map(|process| process.app_label.clone())
     }
 
@@ -248,6 +252,8 @@ impl Collector {
         for (pid, process) in self.system.processes() {
             let pid = pid.as_u32();
             let exe = process.exe().map(|path| path.to_string_lossy().to_string());
+            let group_key =
+                core::proc::group_key(exe.as_deref(), &process.name().to_string_lossy());
             let app = exe
                 .as_deref()
                 .and_then(|path| path.rsplit('\\').next())
@@ -279,6 +285,7 @@ impl Collector {
                 name: process.name().to_string_lossy().to_string(),
                 exe,
                 app,
+                group_key,
                 app_label: label,
                 cpu,
                 memory: process.memory(),
@@ -427,7 +434,7 @@ fn now_epoch() -> u64 {
 mod tests {
     use super::*;
 
-    /// A pass must stay inside the 15 ms budget in the 0.2.0 targets.
+    /// A pass must stay inside the 15 ms budget in the 0.3.0 targets.
     #[test]
     fn a_single_pass_is_under_fifteen_milliseconds() {
         let mut collector = Collector::new();

@@ -6,3 +6,4 @@ description = "Platform-free logic for Quadton Doctor: data model, tip rules, te
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"

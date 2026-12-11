@@ -405,6 +405,7 @@ mod tests {
             top_mover: None,
             self_cost: Default::default(),
             paused: false,
+            why: Default::default(),
         }
     }
 
@@ -414,6 +415,7 @@ mod tests {
             name: app.to_string(),
             exe: None,
             app: app.to_string(),
+            group_key: app.to_string(),
             app_label: app.trim_end_matches(".exe").to_string(),
             cpu,
             memory,

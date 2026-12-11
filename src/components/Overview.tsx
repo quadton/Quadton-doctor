@@ -7,9 +7,10 @@ import type { Tab } from "../App";
 interface Props {
   snapshot: Snapshot;
   onOpen: (tab: Tab) => void;
+  onCopyReport: () => void;
 }
 
-export default function Overview({ snapshot, onOpen }: Props) {
+export default function Overview({ snapshot, onOpen, onCopyReport }: Props) {
   const memory = snapshot.memory;
   const memoryPercent = memory.total > 0 ? (memory.used / memory.total) * 100 : 0;
   const disks = [...snapshot.disks]
@@ -23,6 +24,18 @@ export default function Overview({ snapshot, onOpen }: Props) {
 
   return (
     <div className="overview">
+      <section className={`why${snapshot.why.missing ? " missing" : ""}`}>
+        <h2>Why is my PC slow right now?</h2>
+        <p className="why-answer">{snapshot.why.headline}</p>
+        {snapshot.why.evidence && <p className="why-evidence">{snapshot.why.evidence}</p>}
+        <div className="why-actions">
+          <span className="panel-hint">From the numbers on this page, right now</span>
+          <button type="button" className="button ghost small" onClick={onCopyReport}>
+            Copy full report
+          </button>
+        </div>
+      </section>
+
       <div className="cards">
         <Card title="Processor" hint={snapshot.cpu.brand || "Not available"}>
           <div className="big">{percent(snapshot.cpu.usage)}</div>
@@ -202,8 +215,9 @@ export default function Overview({ snapshot, onOpen }: Props) {
             <strong>Processor</strong> numbers here are for the whole PC, like Task Manager.
           </li>
           <li>
-            Everything on this page is read from this PC. Quadton Doctor has no internet
-            access and sends no data.
+            Everything on this page is read from this PC. The app sends no data. The only
+            network call is the optional once-a-day update check, which asks GitHub for the
+            newest version number and nothing else.
           </li>
           <li>
             A value shows <em>not available</em> when Windows does not report it. Nothing

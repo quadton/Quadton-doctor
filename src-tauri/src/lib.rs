@@ -3,10 +3,12 @@
 mod actions;
 mod commands;
 mod diag;
+mod icons;
 mod monitoring;
 mod settings;
 mod state;
 mod tray;
+mod update;
 mod winapi;
 
 use tauri::{Manager, Url, WebviewUrl, WebviewWindowBuilder};
@@ -37,6 +39,10 @@ pub fn run() {
             commands::set_power_plan,
             commands::restart_explorer,
             commands::relaunch_as_admin,
+            commands::describe_fix,
+            commands::get_app_details,
+            commands::check_update,
+            commands::open_release,
         ])
         .run(tauri::generate_context!());
 

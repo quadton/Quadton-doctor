@@ -53,8 +53,8 @@ export default function ConfirmDialog({ request, onClose, onFinished }: Props) {
   const confirm = async () => {
     setBusy(true);
     try {
-      const text = await request.run();
-      onFinished(true, text);
+      const outcome = await request.run();
+      onFinished(true, outcome.text);
     } catch (error) {
       onFinished(false, errorText(error));
     } finally {

@@ -1,10 +1,13 @@
 pub mod clean;
+pub mod fix_report;
 pub mod format;
 pub mod model;
 pub mod proc;
 pub mod settings;
 pub mod temp;
 pub mod tips;
+pub mod update;
+pub mod why;
 
 pub use model::*;
 pub use temp::*;

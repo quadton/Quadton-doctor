@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::why::WhyAnswer;
+
 /// CPU information. Percent values are 0-100 and refer to the whole machine.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CpuStats {
@@ -112,6 +114,9 @@ pub struct ProcInfo {
     pub exe: Option<String>,
     /// Stable group key for the app, for example "chrome.exe".
     pub app: String,
+    /// `app` plus the full exe path, so two installs of one name stay apart.
+    #[serde(default)]
+    pub group_key: String,
     pub app_label: String,
     pub cpu: f32,
     pub memory: u64,
@@ -189,6 +194,9 @@ pub struct Snapshot {
     pub self_cost: SelfCost,
     #[serde(default)]
     pub paused: bool,
+    /// The plain answer to "Why is my PC slow right now?".
+    #[serde(default)]
+    pub why: WhyAnswer,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

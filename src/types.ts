@@ -59,6 +59,7 @@ export interface ProcInfo {
   name: string;
   exe: string | null;
   app: string;
+  group_key: string;
   app_label: string;
   cpu: number;
   memory: number;
@@ -118,6 +119,29 @@ export interface Settings {
   only_apps: boolean;
   hide_windows: boolean;
   app_filter: string | null;
+  group_by_app: boolean;
+  update_check: boolean;
+}
+
+export interface WhyAnswer {
+  headline: string;
+  evidence: string | null;
+  missing: boolean;
+}
+
+export interface UpdateInfo {
+  version: string;
+  url: string;
+}
+
+export interface AppDetails {
+  publisher: string | null;
+  icon: string | null;
+}
+
+export interface FixReport {
+  line: string;
+  measured: boolean;
 }
 
 export interface Snapshot {
@@ -140,6 +164,7 @@ export interface Snapshot {
   top_mover: Mover | null;
   self_cost: SelfCost;
   paused: boolean;
+  why: WhyAnswer;
 }
 
 export interface FixInfo {
@@ -181,13 +206,19 @@ export interface GroupEnd {
   failures: string[];
 }
 
+/** What a fix reports back: a sentence, plus the bytes it freed if any. */
+export interface RunResult {
+  text: string;
+  freed?: number;
+}
+
 export interface ConfirmRequest {
   title: string;
   body: string;
   detail?: string[];
   confirmLabel: string;
   danger?: boolean;
-  run: () => Promise<string>;
+  run: () => Promise<RunResult>;
 }
 
 export interface AdminRequest {

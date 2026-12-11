@@ -6,6 +6,7 @@ import type {
   AdminRequest,
   ConfirmRequest,
   FixInfo,
+  RunResult,
   Snapshot,
   Status,
   TempScan,
@@ -15,7 +16,7 @@ interface Props {
   hidden: boolean;
   snapshot: Snapshot;
   status: Status;
-  runAction: (run: () => Promise<string>) => Promise<void>;
+  runAction: (run: () => Promise<RunResult>) => Promise<void>;
   requestConfirm: (request: ConfirmRequest) => void;
   requestAdmin: (request: AdminRequest) => void;
   onChooseProcess: () => void;
@@ -80,7 +81,10 @@ export default function Fixes({
         const skipped = result.skipped
           ? ` Skipped ${result.skipped} files that were in use.`
           : "";
-        return `Freed ${bytes(result.bytes_freed)}. Deleted ${result.deleted} files.${skipped}`;
+        return {
+          text: `Deleted ${result.deleted} files.${skipped}`,
+          freed: result.bytes_freed,
+        };
       },
     });
   };
@@ -97,12 +101,13 @@ export default function Fixes({
     }
     void runAction(async () => {
       const info = await api.setPowerPlan(plan);
-      return `Power plan is now ${info.active ?? "changed"}.`;
+      // A power plan has no number to compare, so this result stays in words.
+      return { text: `Power plan is now ${info.active ?? "changed"}.` };
     });
   };
 
   const openStartup = () => {
-    void runAction(api.openStartupSettings);
+    void runAction(async () => ({ text: await api.openStartupSettings() }));
   };
 
   const activePlan = status.power.active ?? "not available";
@@ -198,6 +203,19 @@ export default function Fixes({
               ? "Windows did not report the startup list."
               : `${snapshot.startup.count} startup apps are registered right now.`}
           </p>
+          {snapshot.startup.names.length > 0 && (
+            <details className="startup-list">
+              <summary>Show the names ({snapshot.startup.names.length})</summary>
+              <ul>
+                {snapshot.startup.names.slice(0, 40).map((name) => (
+                  <li key={name}>{name}</li>
+                ))}
+              </ul>
+              <p className="card-note">
+                This list is read only. Quadton Doctor never turns an app off by itself.
+              </p>
+            </details>
+          )}
           <button type="button" className="button primary" onClick={openStartup}>
             Open Windows startup settings
           </button>

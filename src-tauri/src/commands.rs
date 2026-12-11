@@ -1,13 +1,17 @@
 //! Commands the UI can call. Nothing here runs on its own.
 
+use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::{Mutex, MutexGuard};
 
+use quadton_core::fix_report::FixReport;
 use quadton_core::settings::Settings;
+use quadton_core::update::UpdateInfo;
 use quadton_core::{PowerInfo, Snapshot, Status, TempCleanResult, TempScan};
-use tauri::State;
+use tauri::{Manager, State};
 
 use crate::actions::{self, clean, explorer, process};
+use crate::icons::AppDetails;
 use crate::monitoring::power as power_plan;
 use crate::state::{now_epoch, AppState};
 use crate::winapi;
@@ -181,6 +185,74 @@ pub fn clean_temp(state: State<'_, AppState>) -> Result<TempCleanResult, String>
         );
     }
     clean::delete(&plan, &clean::roots())
+}
+
+/// The before-and-after line for a fix. Both readings are snapshots from the
+/// same collector; the rule lives in the core crate so it can be tested.
+#[tauri::command]
+pub fn describe_fix(before: Snapshot, after: Snapshot, freed: Option<u64>) -> FixReport {
+    quadton_core::fix_report::describe(&before, &after, freed)
+}
+
+/// Icons and publishers for the exe paths the list is about to show.
+/// Each path is read once per run and then answered from the cache.
+#[tauri::command]
+pub fn get_app_details(
+    state: State<'_, AppState>,
+    paths: Vec<String>,
+) -> HashMap<String, AppDetails> {
+    let mut answers: HashMap<String, AppDetails> = HashMap::new();
+    let mut cache = lock(&state.app_details);
+    if cache.len() > 600 {
+        cache.clear();
+    }
+    let mut reads = 0usize;
+    for path in paths {
+        let path = path.trim();
+        if path.is_empty() || path.len() > 512 {
+            continue;
+        }
+        let key = path.to_lowercase();
+        if let Some(cached) = cache.get(&key) {
+            answers.insert(key, cached.clone());
+            continue;
+        }
+        if reads >= 128 {
+            // Enough for one screen. The next call picks up the rest.
+            break;
+        }
+        reads += 1;
+        let details = crate::icons::details(path);
+        cache.insert(key.clone(), details.clone());
+        answers.insert(key, details);
+    }
+    answers
+}
+
+/// Ask GitHub for a newer release. Silent when the owner turned it off.
+#[tauri::command]
+pub async fn check_update(app: tauri::AppHandle) -> Option<UpdateInfo> {
+    let now = now_epoch();
+    {
+        let state = app.state::<AppState>();
+        let settings = lock(&state.settings);
+        if !settings.update_check {
+            return None;
+        }
+    }
+    // The HTTP call blocks, so it runs off the UI thread.
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        crate::update::check(&state, now)
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+#[tauri::command]
+pub fn open_release(url: String) -> Result<(), String> {
+    winapi::open_release(&url)
 }
 
 #[tauri::command]

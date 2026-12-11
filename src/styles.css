@@ -975,3 +975,228 @@ p {
     font-size: 34px;
   }
 }
+
+/* ---------- the plain answer ---------- */
+
+.why {
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.why h2 {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.why-answer {
+  margin-top: 8px;
+  max-width: 72ch;
+  font-size: 21px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+}
+
+.why.missing .why-answer {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.why-evidence {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.why-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+
+.update-line {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.update-line .link {
+  color: var(--accent);
+}
+
+/* ---------- process icons, groups and details ---------- */
+
+.proc-cell {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.proc-cell.member {
+  padding-left: 22px;
+}
+
+.app-icon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border-radius: 4px;
+  object-fit: contain;
+}
+
+.app-icon.placeholder {
+  display: inline-block;
+  background: var(--panel-2);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.group-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.group-toggle > span[aria-hidden="true"] {
+  width: 10px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.group-row td {
+  background: var(--bg-soft);
+}
+
+.group-row.open td {
+  background: var(--panel-2);
+}
+
+.table tbody tr.selected {
+  background: var(--accent-soft);
+}
+
+.process-details {
+  margin-top: 4px;
+}
+
+.detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px 18px;
+  margin: 0;
+}
+
+.detail-grid > div {
+  min-width: 0;
+}
+
+.detail-grid .wide {
+  grid-column: 1 / -1;
+}
+
+.detail-grid dt {
+  color: var(--muted);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.detail-grid dd {
+  margin: 3px 0 0;
+  font-size: 13px;
+}
+
+.detail-grid dd.path {
+  overflow-wrap: anywhere;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 11.5px;
+}
+
+.startup-list summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.startup-list ul {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* ---------- theme change: fade the colours and wipe a soft band down ---------- */
+
+@media (prefers-reduced-motion: no-preference) {
+  html.theme-animating,
+  html.theme-animating body,
+  html.theme-animating .sidebar,
+  html.theme-animating .topbar,
+  html.theme-animating .card,
+  html.theme-animating .panel,
+  html.theme-animating .fix-card,
+  html.theme-animating .tip,
+  html.theme-animating .banner,
+  html.theme-animating .health,
+  html.theme-animating .search,
+  html.theme-animating .button,
+  html.theme-animating .table thead th {
+    transition: background-color 300ms ease, color 300ms ease, border-color 300ms ease;
+  }
+
+  html.theme-animating::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    pointer-events: none;
+    background-size: 100% 60%;
+    background-repeat: no-repeat;
+    animation: theme-wipe 320ms ease-in-out both;
+  }
+
+  html[data-wipe="dark"].theme-animating::after {
+    background-image: linear-gradient(
+      180deg,
+      rgba(28, 28, 30, 0) 0%,
+      rgba(28, 28, 30, 0.7) 50%,
+      rgba(28, 28, 30, 0) 100%
+    );
+  }
+
+  html[data-wipe="light"].theme-animating::after {
+    background-image: linear-gradient(
+      180deg,
+      rgba(245, 245, 247, 0) 0%,
+      rgba(245, 245, 247, 0.85) 50%,
+      rgba(245, 245, 247, 0) 100%
+    );
+  }
+}
+
+@keyframes theme-wipe {
+  from {
+    background-position: 0 -70%;
+  }
+  to {
+    background-position: 0 170%;
+  }
+}

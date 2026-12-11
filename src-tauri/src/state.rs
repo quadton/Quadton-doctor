@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -5,7 +6,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use quadton_core::settings::Settings;
 use quadton_core::{Snapshot, TempPlan};
 
+use crate::icons::AppDetails;
 use crate::monitoring::collector::Collector;
+use crate::update::UpdateCache;
 
 /// A confirmation is valid for this long before the UI must ask again.
 const TICKET_TTL_SECS: u64 = 120;
@@ -78,6 +81,10 @@ pub struct AppState {
     pub paused: AtomicBool,
     /// The last snapshot, so a pause freezes the numbers instead of the UI.
     pub last_snapshot: Mutex<Option<Snapshot>>,
+    /// Icons and publishers, read once per exe path.
+    pub app_details: Mutex<HashMap<String, AppDetails>>,
+    /// The result of this run's update check.
+    pub update: Mutex<UpdateCache>,
 }
 
 impl AppState {
@@ -91,6 +98,8 @@ impl AppState {
             settings: Mutex::new(settings),
             paused: AtomicBool::new(paused),
             last_snapshot: Mutex::new(None),
+            app_details: Mutex::new(HashMap::new()),
+            update: Mutex::new(UpdateCache::default()),
         }
     }
 

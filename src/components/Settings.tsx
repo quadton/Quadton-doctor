@@ -83,7 +83,8 @@ export default function SettingsPanel({ settings, snapshot, onChange, onNotice }
         <h2>Appearance</h2>
         <p className="settings-note">
           The light theme uses white cards on a soft grey page. The dark theme uses a deep
-          grey window with banana-yellow accents.
+          grey window with banana-yellow accents. A change fades the colours down the
+          screen, unless Windows has reduce motion turned on.
         </p>
         <div className="choice-row" role="radiogroup" aria-label="Theme">
           {THEMES.map((theme) => (
@@ -131,6 +132,25 @@ export default function SettingsPanel({ settings, snapshot, onChange, onNotice }
         <p className="settings-note">
           The Pause button in the header does the same thing. The tray menu can pause it too.
         </p>
+      </section>
+
+      <section className="panel">
+        <h2>Updates</h2>
+        <p className="settings-note">
+          Quadton Doctor can ask GitHub for the newest version once a day. When a newer
+          version exists, a small line shows its number and opens the release page in your
+          browser. Nothing is downloaded or installed in the background, and nothing is
+          sent about this PC. This is the only network call the app makes. When the check
+          fails or you are offline, the app stays silent.
+        </p>
+        <label className="switch">
+          <input
+            type="checkbox"
+            checked={settings.update_check}
+            onChange={(event) => onChange({ update_check: event.target.checked })}
+          />
+          <span>Check for updates</span>
+        </label>
       </section>
 
       <section className="panel">
@@ -198,12 +218,13 @@ export default function SettingsPanel({ settings, snapshot, onChange, onNotice }
           <img className="about-banner" src="/banner.png" alt="q quadton" />
         </span>
         <p className="about-text">
-          Quadton Doctor 0.2.0. A calm, offline system doctor for Windows. It reads this PC
-          only and sends nothing anywhere.
+          Quadton Doctor 0.3.0. A calm system doctor for Windows. It reads this PC and sends
+          nothing about it anywhere.
         </p>
         <p className="settings-note">
-          Settings are saved in <code>%APPDATA%\QuadtonDoctor\settings.json</code>. No registry
-          writes, no autostart entry.
+          Settings are saved in <code>%APPDATA%\QuadtonDoctor\settings.json</code>. A portable
+          copy with a file named <code>portable</code> next to the exe keeps its settings in
+          that folder instead. No registry writes, no autostart entry.
         </p>
       </section>
     </div>

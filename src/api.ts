@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 
 import type {
+  AppDetails,
+  FixReport,
   GroupEnd,
   PowerInfo,
   Settings,
@@ -8,6 +10,7 @@ import type {
   Status,
   TempCleanResult,
   TempScan,
+  UpdateInfo,
 } from "./types";
 
 export const getSnapshot = () => invoke<Snapshot>("get_snapshot");
@@ -64,3 +67,19 @@ export const restartExplorer = () =>
   );
 
 export const relaunchAsAdmin = () => invoke<string>("relaunch_as_admin");
+
+/** Icons and publishers, keyed by the lowercase exe path. */
+export const getAppDetails = (paths: string[]) =>
+  invoke<Record<string, AppDetails>>("get_app_details", { paths });
+
+/** Both readings are whole snapshots, so the diff uses the same code twice. */
+export const describeFix = (
+  before: Snapshot,
+  after: Snapshot,
+  freed: number | null,
+) => invoke<FixReport>("describe_fix", { before, after, freed });
+
+export const checkUpdate = () => invoke<UpdateInfo | null>("check_update");
+
+export const openRelease = (url: string) =>
+  invoke<void>("open_release", { url });

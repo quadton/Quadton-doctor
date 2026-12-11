@@ -19,6 +19,10 @@ pub struct Settings {
     pub only_apps: bool,
     pub hide_windows: bool,
     pub app_filter: Option<String>,
+    /// Show one row per app instead of one per process. Off by default.
+    pub group_by_app: bool,
+    /// Ask GitHub for a newer release, at most once a day. On by default.
+    pub update_check: bool,
 }
 
 impl Default for Settings {
@@ -31,6 +35,8 @@ impl Default for Settings {
             only_apps: false,
             hide_windows: false,
             app_filter: None,
+            group_by_app: false,
+            update_check: true,
         }
     }
 }
@@ -68,6 +74,21 @@ mod tests {
         assert_eq!(settings.theme, "system");
         assert_eq!(settings.refresh_ms, 1000);
         assert!(!settings.paused);
+        assert!(
+            !settings.group_by_app,
+            "the flat list must stay the default"
+        );
+        assert!(settings.update_check, "the update check is on by default");
+    }
+
+    #[test]
+    fn old_settings_files_get_the_new_defaults() {
+        // A 0.2.0 file has no group_by_app and no update_check.
+        let old = r#"{"theme":"dark","refresh_ms":2000,"paused":true,"muted_tips":[],"only_apps":false,"hide_windows":false,"app_filter":null}"#;
+        let settings: Settings = serde_json::from_str(old).expect("old settings");
+        assert_eq!(settings.theme, "dark");
+        assert!(!settings.group_by_app);
+        assert!(settings.update_check);
     }
 
     #[test]
