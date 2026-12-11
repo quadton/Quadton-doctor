@@ -13,6 +13,32 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+
+      - name: Audit Rust dependencies (RustSec)
+        run: cargo audit --deny warnings --file src-tauri/Cargo.lock
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install frontend dependencies from the lockfile
+        run: npm ci --no-audit --no-fund
+
+      - name: Audit frontend dependencies
+        run: npm audit --audit-level=high
+
   checks:
     name: Format, lint and tests
     runs-on: windows-latest
@@ -32,8 +58,8 @@ jobs:
         with:
           workspaces: src-tauri -> target
 
-      - name: Install frontend dependencies
-        run: npm install --no-audit --no-fund
+      - name: Install frontend dependencies from the lockfile
+        run: npm ci --no-audit --no-fund
 
       - name: Build frontend (needed by the Rust build)
         run: npm run build
@@ -47,15 +73,15 @@ jobs:
 
       - name: Lint (warnings are errors)
         working-directory: src-tauri
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --locked --all-targets -- -D warnings
 
       - name: Run tests (tip engine, temp safety, power parsing, stability)
         working-directory: src-tauri
-        run: cargo test -- --nocapture
+        run: cargo test --locked -- --nocapture
 
   windows:
     name: Windows build and release
-    needs: checks
+    needs: [audit, checks]
     runs-on: windows-latest
     permissions:
       contents: write
@@ -73,8 +99,8 @@ jobs:
         with:
           workspaces: src-tauri -> target
 
-      - name: Install frontend dependencies
-        run: npm install --no-audit --no-fund
+      - name: Install frontend dependencies from the lockfile
+        run: npm ci --no-audit --no-fund
 
       - name: Build the Windows app (MSI and setup EXE)
         run: npm run tauri build
