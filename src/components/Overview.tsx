@@ -17,6 +17,9 @@ export default function Overview({ snapshot, onOpen }: Props) {
     .sort((a, b) => Number(a.removable) - Number(b.removable) || b.total - a.total);
   const mainDisk = disks[0];
   const tips = snapshot.tips;
+  const history = snapshot.history;
+  const mover = snapshot.top_mover;
+  const self = snapshot.self_cost;
 
   return (
     <div className="overview">
@@ -28,6 +31,10 @@ export default function Overview({ snapshot, onOpen }: Props) {
               ? `${snapshot.cpu.per_core.length} cores`
               : "Not available"}
           </p>
+          <Sparkline
+            values={history.map((point) => point.cpu)}
+            label="Processor use over the last minute"
+          />
           {snapshot.cpu.per_core.length > 0 && (
             <div className="cores">
               {snapshot.cpu.per_core.map((usage, index) => (
@@ -44,6 +51,10 @@ export default function Overview({ snapshot, onOpen }: Props) {
           <div className="big">{bytes(memory.used)}</div>
           <p className="card-sub">of {bytes(memory.total)}</p>
           <Meter value={memoryPercent} />
+          <Sparkline
+            values={history.map((point) => point.memory)}
+            label="Memory use over the last minute"
+          />
           {memory.swap_total > 0 && (
             <p className="card-note">
               Virtual memory: {bytes(memory.swap_used)} of {bytes(memory.swap_total)}
@@ -58,9 +69,7 @@ export default function Overview({ snapshot, onOpen }: Props) {
           <p className="card-sub">free</p>
           {mainDisk && (
             <>
-              <Meter
-                value={mainDisk.total > 0 ? (mainDisk.free / mainDisk.total) * 100 : 0}
-              />
+              <Meter value={mainDisk.total > 0 ? (mainDisk.free / mainDisk.total) * 100 : 0} />
               <p className="card-note">
                 {percent(mainDisk.total > 0 ? (mainDisk.free / mainDisk.total) * 100 : 0)} free
                 of {bytes(mainDisk.total)}
@@ -90,6 +99,10 @@ export default function Overview({ snapshot, onOpen }: Props) {
               <p className="card-sub">write</p>
             </div>
           </div>
+          <Sparkline
+            values={history.map((point) => point.disk)}
+            label="Disk activity over the last minute"
+          />
           <p className="card-note">
             Windows does not share one exact busy figure, so this shows the bytes moving.
           </p>
@@ -106,6 +119,10 @@ export default function Overview({ snapshot, onOpen }: Props) {
               <p className="card-sub">up</p>
             </div>
           </div>
+          <Sparkline
+            values={history.map((point) => point.net)}
+            label="Network activity over the last minute"
+          />
           <p className="card-note">
             Total since start: {bytes(snapshot.network.total_down)} down,{" "}
             {bytes(snapshot.network.total_up)} up.
@@ -122,6 +139,30 @@ export default function Overview({ snapshot, onOpen }: Props) {
         </Card>
       </div>
 
+      <section className="panel mover">
+        <div className="panel-head">
+          <h2>Top mover</h2>
+          <span className="panel-hint">Last 60 seconds</span>
+        </div>
+        {mover ? (
+          <p className="mover-line">
+            <strong>{mover.name}</strong> grew by <strong>{bytes(mover.growth)}</strong>
+            <span className="muted"> · {mover.app_label} · PID {mover.pid}</span>
+          </p>
+        ) : (
+          <p className="empty-inline">
+            No process gained much memory in the last minute. That is a good sign.
+          </p>
+        )}
+        <p className="card-note">
+          This is the process to look at first when the PC feels slow right now.
+        </p>
+      </section>
+
+      <p className="self-cost">
+        Quadton Doctor: {bytes(self.memory)}, {self.cpu.toFixed(1)}% CPU
+      </p>
+
       <section className="panel">
         <div className="panel-head">
           <h2>What Quadton Doctor sees</h2>
@@ -131,7 +172,7 @@ export default function Overview({ snapshot, onOpen }: Props) {
         </div>
         {tips.length === 0 ? (
           <p className="empty-inline">
-            Nothing looks wrong right now. This page checks again every second.
+            Nothing looks wrong right now. This page checks again as often as your refresh rate.
           </p>
         ) : (
           <ul className="tip-preview">
@@ -200,5 +241,31 @@ function Meter({ value }: { value: number }) {
     <div className="meter" aria-hidden="true">
       <div className="meter-fill" style={{ width: `${width}%` }} />
     </div>
+  );
+}
+
+/** A one-minute line: no axes, no labels, just the shape. */
+function Sparkline({ values, label }: { values: number[]; label: string }) {
+  if (values.length < 2) {
+    return <div className="spark spark-empty" aria-hidden="true" />;
+  }
+  const max = Math.max(...values, 1);
+  const step = 100 / (values.length - 1);
+  const points = values
+    .map(
+      (value, index) =>
+        `${(index * step).toFixed(2)},${(26 - (Math.max(0, value) / max) * 24).toFixed(2)}`,
+    )
+    .join(" ");
+  return (
+    <svg
+      className="spark"
+      viewBox="0 0 100 28"
+      preserveAspectRatio="none"
+      role="img"
+      aria-label={label}
+    >
+      <polyline points={points} />
+    </svg>
   );
 }
