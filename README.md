@@ -62,7 +62,7 @@ bypass the Windows prompt. Rights are not remembered after the app closes.
 ## Install the built app
 
 1. Open the [latest release](https://github.com/quadton/Quadton-doctor/releases/latest).
-2. Download the `.exe` setup (recommended) or the `.msi` from the release assets.
+2. Download `Quadton Doctor_0.1.0_x64-setup.exe` (recommended) or the `.msi`.
 3. Run it. Windows SmartScreen may warn because the build is not code-signed: choose
    **More info**, then **Run anyway**.
 4. Start **Quadton Doctor** from the Start menu.
@@ -76,7 +76,7 @@ You need Rust (stable), Node.js 20 or newer, and the Microsoft C++ build tools
 (the standard Tauri Windows setup, including WebView2).
 
 ```powershell
-npm install
+npm install --no-audit --no-fund
 npm run tauri build
 ```
 
@@ -93,21 +93,22 @@ npm run tauri dev
 Checks:
 
 ```powershell
+npm ci
+npm run lint
+npm run build
 cd src-tauri
 cargo fmt --all -- --check
-cargo clippy --all-targets -- -D warnings
-cargo test
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo audit
 ```
+
+`Cargo.lock` and `package-lock.json` are committed on purpose. An unsigned binary
+must build from the exact dependency versions that were tested, not from whatever
+is newest on build day.
 
 The tip engine and the temp-file safety checks live in `src-tauri/core`, a small pure
 Rust crate with its own unit tests, so they can be tested without the UI or Windows.
-
-### Icons
-
-The app icon is a small vector file, `assets/icon.svg`. `npm run icons` generates the
-Windows `.ico` and PNG files into `src-tauri/icons/`. Every `npm run build` does this
-automatically (through the `prebuild` script), so a fresh clone needs no extra step.
-The generated icon files are not committed.
 
 ## How it is built
 
@@ -139,3 +140,56 @@ src-tauri/core/         pure logic: data model, tip rules, temp path safety
   them by relaunching when you agree.
 - The installers are unsigned, so Windows SmartScreen shows a warning on first run.
 - Process CPU is shown as a share of the whole PC, like Task Manager's default view.
+
+## Diagnostics
+
+If a result looks wrong, run this from Command Prompt and paste the output into the
+report:
+
+```powershell
+"%LOCALAPPDATA%\Programs\Quadton Doctor\Quadton Doctor.exe" --diagnostics
+```
+
+It prints the Windows version and build, whether the app runs as administrator, the
+app version, which data sources could be read, and the temporary folders with their
+free space. A home path is shortened to `%USERPROFILE%`. It prints to the screen
+only: no network, no upload, no file written.
+
+## Security notes
+
+- **Offline by design.** The app has no HTTP client, no updater and no telemetry.
+  The only network use is Windows WebView2 loading the files bundled in the app.
+  Network speed and connection counts come from local Windows counters; nothing is
+  sent.
+- **Unsigned binary.** Windows SmartScreen shows "Windows protected your PC" on
+  first run because no code-signing certificate is used. Choose **More info** then
+  **Run anyway**. A signed build needs a paid certificate; until then, check the
+  download against the SHA-256 shown on the release page.
+- **Administrator rights.** Admin is used only for the power plan change and for
+  ending a process Windows protects. The app asks Windows for elevation by
+  relaunching itself; it never stores or reuses rights after it closes.
+- **Temporary cleaner.** It can delete only files it listed after a scan, inside
+  the `TEMP`, `TMP` and `%LOCALAPPDATA%\Temp` folders. It never follows a symlink or
+  junction out of those folders, never deletes folders, and skips files that are in
+  use or changed since the scan. A scan is refused after 15 minutes.
+- **Confirmation is checked twice.** The React dialog asks first, and the Rust side
+  refuses an end-process, end-app, temp-clean or Explorer-restart command unless the
+  exact target was just confirmed and the confirmation is less than two minutes old.
+- **Dependencies.** `cargo audit` and `npm audit` run in CI on every push, and
+  Dependabot checks weekly. The old Vite and esbuild advisories are fixed by the
+  upgrade to Vite 8. One warning remains: the `chrono` crate is flagged as
+  unmaintained (RUSTSEC-2026-0543). It comes in through Tauri, has no security
+  advisory and no fixed upgrade, and is recorded as an exception in
+  `.cargo/audit.toml`. Re-check it when Tauri updates its tree.
+- **Page lockdown.** A strict Content-Security-Policy allows only bundled files
+  and the local Tauri IPC: no remote hosts, no inline script, no `eval`. The window
+  is created in Rust and refuses to navigate to anything except the bundled app
+  (and the local Vite server in development). The only Tauri capability is
+  `core:default`, the minimal core set; it grants no filesystem, shell, HTTP or
+  process access.
+- **One audit gap.** The build machine has no Git credentials for the private repo,
+  so the scan for secrets covered every current file, not the full commit history.
+  Run `gitleaks git` on a machine with a clone before publishing again.
+
+To report a problem, include the diagnostics output. Do not include a full file
+path, a document name or anything else private that is not needed.
