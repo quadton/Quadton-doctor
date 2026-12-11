@@ -88,6 +88,38 @@ export interface Tip {
   action: TipAction;
 }
 
+export interface HistoryPoint {
+  at: number;
+  cpu: number;
+  memory: number;
+  disk: number;
+  net: number;
+}
+
+export interface Mover {
+  pid: number;
+  name: string;
+  app_label: string;
+  growth: number;
+}
+
+export interface SelfCost {
+  memory: number;
+  cpu: number;
+}
+
+export type Theme = "system" | "light" | "dark";
+
+export interface Settings {
+  theme: Theme;
+  refresh_ms: number;
+  paused: boolean;
+  muted_tips: string[];
+  only_apps: boolean;
+  hide_windows: boolean;
+  app_filter: string | null;
+}
+
 export interface Snapshot {
   cpu: CpuStats;
   memory: MemoryStats;
@@ -104,6 +136,10 @@ export interface Snapshot {
   host_name: string;
   collected_at: number;
   tips: Tip[];
+  history: HistoryPoint[];
+  top_mover: Mover | null;
+  self_cost: SelfCost;
+  paused: boolean;
 }
 
 export interface FixInfo {
