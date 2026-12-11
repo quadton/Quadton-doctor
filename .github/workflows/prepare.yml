@@ -10,4 +10,4 @@ jobs:
   apply:
     runs-on: ubuntu-latest
     steps:
-      - run: echo probe
+      - run: echo probe2
