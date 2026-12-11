@@ -309,12 +309,7 @@ impl Collector {
 
 fn totals(networks: &Networks) -> HashMap<String, (u64, u64)> {
     let mut totals = HashMap::new();
-    for (name, data) in networks.iter() {
-        totals.insert(
-            name.clone(),
-            (data.total_received(), data.total_transmitted()),
-        );
-    }
+    defer!();
     totals
 }
 
@@ -336,4 +331,56 @@ fn now_epoch() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_secs())
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A pass must fit easily inside the one second UI refresh.
+    #[test]
+    fn a_single_pass_is_well_under_one_second() {
+        let mut collector = Collector::new();
+        let _ = collector.snapshot();
+        let passes = 30;
+        let start = Instant::now();
+        for _ in 0..passes {
+            let _ = collector.snapshot();
+        }
+        let per_pass = start.elapsed().as_secs_f64() / f64::from(passes);
+        println!("collection pass: {:.1} ms", per_pass * 1000.0);
+        assert!(per_pass < 0.5, "one pass took {:.1} ms", per_pass * 1000.0);
+    }
+
+    /// Long runs must not keep old PIDs or per-process tracks around.
+    #[test]
+    fn collecting_a_thousand_times_stays_bounded() {
+        let mut collector = Collector::new();
+        for _ in 0..20 {
+            let _ = collector.snapshot();
+        }
+        let base_processes = collector.processes.len().max(1);
+
+        for _ in 0..1000 {
+            let _ = collector.snapshot();
+        }
+
+        // Force real process refreshes too: the map must be replaced, not added to.
+        for _ in 0..50 {
+            collector.last_process_refresh = None;
+            let _ = collector.snapshot();
+        }
+
+        assert!(
+            collector.processes.len() <= base_processes * 2 + 128,
+            "process list grew from {base_processes} to {}",
+            collector.processes.len()
+        );
+        assert!(
+            collector.tracks.len() <= collector.system.processes().len(),
+            "CPU tracks outgrew the process table"
+        );
+        assert!(collector.sustained.len() <= collector.processes.len());
+        assert!(collector.net_totals.len() <= collector.networks.len());
+    }
 }
