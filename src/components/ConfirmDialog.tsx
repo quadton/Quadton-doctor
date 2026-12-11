@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { errorText } from "../format";
 import type { ConfirmRequest } from "../types";
@@ -11,6 +11,44 @@ interface Props {
 
 export default function ConfirmDialog({ request, onClose, onFinished }: Props) {
   const [busy, setBusy] = useState(false);
+  const openerRef = useRef<HTMLElement | null>(null);
+  const closeRef = useRef(onClose);
+  const busyRef = useRef(busy);
+
+  useEffect(() => {
+    closeRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    busyRef.current = busy;
+  }, [busy]);
+
+  // Focus starts on Cancel. Escape cancels. Enter alone never runs the action.
+  useEffect(() => {
+    openerRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !busyRef.current) {
+        event.preventDefault();
+        closeRef.current();
+      }
+      if (
+        event.key === "Enter" &&
+        event.target instanceof HTMLElement &&
+        event.target.tagName !== "BUTTON"
+      ) {
+        event.preventDefault();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    const opener = openerRef.current;
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      opener?.focus();
+    };
+  }, []);
 
   const confirm = async () => {
     setBusy(true);
@@ -26,7 +64,12 @@ export default function ConfirmDialog({ request, onClose, onFinished }: Props) {
 
   return (
     <div className="overlay" role="presentation">
-      <div className="dialog" role="dialog" aria-modal="true" aria-label={request.title}>
+      <div
+        className="dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label={request.title}
+      >
         <h2>{request.title}</h2>
         <p className="dialog-body">{request.body}</p>
         {request.detail && request.detail.length > 0 && (
