@@ -6,17 +6,19 @@ import ConfirmDialog from "./components/ConfirmDialog";
 import Fixes from "./components/Fixes";
 import Overview from "./components/Overview";
 import Processes from "./components/Processes";
+import SettingsPanel from "./components/Settings";
 import Tips from "./components/Tips";
 import { errorText } from "./format";
 import type {
   AdminRequest,
   ConfirmRequest,
+  Settings,
   Snapshot,
   Status,
   TipAction,
 } from "./types";
 
-export type Tab = "overview" | "processes" | "tips" | "fixes";
+export type Tab = "overview" | "processes" | "tips" | "fixes" | "settings";
 
 interface ResultMessage {
   ok: boolean;
@@ -28,6 +30,7 @@ const TITLES: Record<Tab, string> = {
   processes: "Processes",
   tips: "What needs attention",
   fixes: "Fixes",
+  settings: "Settings",
 };
 
 const SUBTITLES: Record<Tab, string> = {
@@ -35,18 +38,60 @@ const SUBTITLES: Record<Tab, string> = {
   processes: "Every running app, sorted the way you need.",
   tips: "Found on this PC, from the numbers above. No internet, no AI.",
   fixes: "Nothing changes until you press a button and confirm.",
+  settings: "Theme, refresh rate, tips and diagnostics. Saved on this PC only.",
 };
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("overview");
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
+  const [settings, setSettings] = useState<Settings | null>(null);
   const [liveError, setLiveError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const [admin, setAdmin] = useState<AdminRequest | null>(null);
   const [result, setResult] = useState<ResultMessage | null>(null);
+  const [focusSignal, setFocusSignal] = useState(0);
 
   useEffect(() => {
+    let cancelled = false;
+    api
+      .getSettings()
+      .then((next) => {
+        if (!cancelled) {
+          setSettings(next);
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setLiveError(errorText(error));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Follow Windows unless the owner picked Light or Dark.
+  useEffect(() => {
+    if (!settings) {
+      return;
+    }
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const apply = () => {
+      const dark =
+        settings.theme === "dark" ||
+        (settings.theme === "system" && media.matches);
+      document.documentElement.dataset.theme = dark ? "dark" : "light";
+    };
+    apply();
+    media.addEventListener("change", apply);
+    return () => media.removeEventListener("change", apply);
+  }, [settings]);
+
+  useEffect(() => {
+    if (!settings) {
+      return;
+    }
     let cancelled = false;
     const tick = async () => {
       try {
@@ -62,12 +107,17 @@ export default function App() {
       }
     };
     void tick();
-    const timer = window.setInterval(tick, 1000);
+    if (settings.paused) {
+      return () => {
+        cancelled = true;
+      };
+    }
+    const timer = window.setInterval(tick, settings.refresh_ms);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, []);
+  }, [settings]);
 
   const refreshStatus = useCallback(async () => {
     try {
@@ -83,6 +133,50 @@ export default function App() {
     const timer = window.setInterval(refreshStatus, 20000);
     return () => window.clearInterval(timer);
   }, [refreshStatus]);
+
+  const updateSettings = useCallback(
+    (patch: Partial<Settings>) => {
+      if (!settings) {
+        return;
+      }
+      const next = { ...settings, ...patch };
+      setSettings(next);
+      api
+        .saveSettings(next)
+        .then((saved) => setSettings(saved))
+        .catch((error) => setLiveError(errorText(error)));
+    },
+    [settings],
+  );
+
+  const paused = snapshot?.paused ?? settings?.paused ?? false;
+
+  const togglePause = useCallback(async () => {
+    const next = !paused;
+    if (settings) {
+      setSettings({ ...settings, paused: next });
+    }
+    try {
+      await api.setPaused(next);
+      const fresh = await api.getSnapshot();
+      setSnapshot(fresh);
+    } catch (error) {
+      setLiveError(errorText(error));
+    }
+  }, [paused, settings]);
+
+  // Ctrl+F jumps to the process search from anywhere.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        setTab("processes");
+        setFocusSignal((value) => value + 1);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const runAction = useCallback(
     async (run: () => Promise<string>) => {
@@ -179,7 +273,10 @@ export default function App() {
     [askEndApp, askEndProcess, askRestartExplorer, runAction, snapshot],
   );
 
-  const tips = snapshot?.tips ?? [];
+  const allTips = snapshot?.tips ?? [];
+  const tips = allTips.filter(
+    (tip) => !settings?.muted_tips.includes(tip.id),
+  );
   const important = tips.filter((tip) => tip.severity !== "info").length;
   const health =
     tips.length === 0
@@ -193,7 +290,7 @@ export default function App() {
       <aside className="sidebar">
         <div className="brand">
           <span className="brand-mark" aria-hidden="true">
-            +
+            <img src="/q-mark.png" alt="" />
           </span>
           <span className="brand-name">
             Quadton
@@ -217,6 +314,12 @@ export default function App() {
         </nav>
         <div className="sidebar-foot">
           <p>Works offline. Nothing leaves this PC.</p>
+          {snapshot && (
+            <p className="self-cost">
+              Quadton Doctor: {formatBytes(snapshot.self_cost.memory)},{" "}
+              {snapshot.self_cost.cpu.toFixed(1)}% CPU
+            </p>
+          )}
           <p className={status?.is_admin ? "admin-chip" : "admin-chip muted"}>
             {status === null
               ? "Checking permissions…"
@@ -233,9 +336,18 @@ export default function App() {
             <h1>{TITLES[tab]}</h1>
             <p className="subtitle">{SUBTITLES[tab]}</p>
           </div>
-          <div className={`health${important > 0 ? " warn" : ""}`}>
-            <span className="health-dot" aria-hidden="true" />
-            {snapshot ? health : "Reading this PC…"}
+          <div className="topbar-actions">
+            <button
+              type="button"
+              className={`button small${paused ? " primary" : ""}`}
+              onClick={() => void togglePause()}
+            >
+              {paused ? "Resume" : "Pause"}
+            </button>
+            <div className={`health${important > 0 ? " warn" : ""}`}>
+              <span className="health-dot" aria-hidden="true" />
+              {snapshot ? (paused ? "Monitoring paused" : health) : "Reading this PC…"}
+            </div>
           </div>
         </header>
 
@@ -262,11 +374,15 @@ export default function App() {
           {snapshot && tab === "overview" && (
             <Overview snapshot={snapshot} onOpen={setTab} />
           )}
-          {snapshot && tab === "processes" && (
+          {snapshot && tab === "processes" && settings && (
             <Processes
               snapshot={snapshot}
+              settings={settings}
+              focusSignal={focusSignal}
+              onSettingsChange={updateSettings}
               onEndProcess={askEndProcess}
               onEndApp={askEndApp}
+              onNotice={(text, ok) => setResult({ ok, text })}
             />
           )}
           {snapshot && tab === "tips" && (
@@ -282,6 +398,14 @@ export default function App() {
               requestAdmin={setAdmin}
               onChooseProcess={() => setTab("processes")}
               onRestartExplorer={askRestartExplorer}
+            />
+          )}
+          {snapshot && settings && tab === "settings" && (
+            <SettingsPanel
+              settings={settings}
+              snapshot={snapshot}
+              onChange={updateSettings}
+              onNotice={(text, ok) => setResult({ ok, text })}
             />
           )}
         </div>
@@ -317,4 +441,12 @@ export default function App() {
       )}
     </div>
   );
+}
+
+function formatBytes(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) {
+    return "0 MB";
+  }
+  const mb = value / 1_048_576;
+  return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`;
 }
