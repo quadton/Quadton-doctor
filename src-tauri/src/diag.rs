@@ -1,8 +1,9 @@
-//! `--diagnostics`: a local report the owner can paste when something is wrong.
+//! `--diagnostics` and the in-app diagnostics page share this report.
 //!
 //! It prints only local data. No network, no upload, no usernames beyond a
 //! shortened `%USERPROFILE%` prefix.
 
+use std::fmt::Write as _;
 use std::path::Path;
 
 use sysinfo::{Disks, Networks, ProcessesToUpdate, System};
@@ -11,14 +12,25 @@ use crate::monitoring::startup;
 
 pub fn run() -> i32 {
     attach_console();
+    print!("{}", report());
+    0
+}
 
-    println!("Quadton Doctor diagnostics");
-    println!("app version: {}", env!("CARGO_PKG_VERSION"));
+/// Build the same text for the CLI flag and the in-app copy button.
+pub fn report() -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "Quadton Doctor diagnostics");
+    let _ = writeln!(out, "app version: {}", env!("CARGO_PKG_VERSION"));
     match windows_version() {
-        Ok(version) => println!("windows: {version}"),
-        Err(error) => println!("windows: FAILED: {error}"),
+        Ok(version) => {
+            let _ = writeln!(out, "windows: {version}");
+        }
+        Err(error) => {
+            let _ = writeln!(out, "windows: FAILED: {error}");
+        }
     }
-    println!(
+    let _ = writeln!(
+        out,
         "administrator: {}",
         if crate::winapi::is_admin() {
             "yes"
@@ -31,16 +43,22 @@ pub fn run() -> i32 {
     system.refresh_cpu_usage();
     let cpus = system.cpus();
     if let Some(first) = cpus.first() {
-        println!("cpu: OK ({} cores, {})", cpus.len(), first.brand().trim());
+        let _ = writeln!(
+            out,
+            "cpu: OK ({} cores, {})",
+            cpus.len(),
+            first.brand().trim()
+        );
     } else {
-        println!("cpu: FAILED: Windows did not report a processor");
+        let _ = writeln!(out, "cpu: FAILED: Windows did not report a processor");
     }
 
     system.refresh_memory();
     if system.total_memory() == 0 {
-        println!("memory: FAILED: Windows did not report installed memory");
+        let _ = writeln!(out, "memory: FAILED: Windows did not report installed memory");
     } else {
-        println!(
+        let _ = writeln!(
+            out,
             "memory: OK ({} installed, {} available)",
             size(system.total_memory()),
             size(system.available_memory())
@@ -50,43 +68,52 @@ pub fn run() -> i32 {
     system.refresh_processes(ProcessesToUpdate::All, true);
     let process_count = system.processes().len();
     if process_count == 0 {
-        println!("processes: FAILED: the process list was empty");
+        let _ = writeln!(out, "processes: FAILED: the process list was empty");
     } else {
-        println!("processes: OK ({process_count} running)");
+        let _ = writeln!(out, "processes: OK ({process_count} running)");
     }
 
     let disks = Disks::new_with_refreshed_list();
     if disks.is_empty() {
-        println!("disks: FAILED: Windows did not report a volume");
+        let _ = writeln!(out, "disks: FAILED: Windows did not report a volume");
     } else {
-        println!("disks: OK ({} volumes)", disks.len());
+        let _ = writeln!(out, "disks: OK ({} volumes)", disks.len());
     }
 
     let networks = Networks::new_with_refreshed_list();
     if networks.is_empty() {
-        println!("network interfaces: FAILED: no interface was reported");
+        let _ = writeln!(out, "network interfaces: FAILED: no interface was reported");
     } else {
-        println!(
+        let _ = writeln!(
+            out,
             "network interfaces: OK ({} interfaces, counters only)",
             networks.len()
         );
     }
 
     match startup::read_startup_entries().count {
-        Some(count) => println!("startup apps: OK ({count} registered)"),
-        None => println!("startup apps: FAILED: the Windows Run registry keys could not be read"),
+        Some(count) => {
+            let _ = writeln!(out, "startup apps: OK ({count} registered)");
+        }
+        None => {
+            let _ = writeln!(
+                out,
+                "startup apps: FAILED: the Windows Run registry keys could not be read"
+            );
+        }
     }
 
     let roots = crate::actions::clean::roots();
     if roots.is_empty() {
-        println!("temp roots: FAILED: no TEMP folder was found");
+        let _ = writeln!(out, "temp roots: FAILED: no TEMP folder was found");
     } else {
-        println!("temp roots:");
+        let _ = writeln!(out, "temp roots:");
         for root in &roots {
             let free = free_space(root, &disks)
                 .map(size)
                 .unwrap_or_else(|| "unknown".to_string());
-            println!(
+            let _ = writeln!(
+                out,
                 "  {} (short: {}) free {}",
                 root.display(),
                 shorten(root),
@@ -95,7 +122,7 @@ pub fn run() -> i32 {
         }
     }
 
-    0
+    out
 }
 
 fn windows_version() -> Result<String, String> {
