@@ -116,7 +116,7 @@ jobs:
 
       - name: Attach the installers to release v0.2.0
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: v0.2.0
           name: Quadton Doctor v0.2.0
