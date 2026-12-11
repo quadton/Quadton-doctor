@@ -1,6 +1,6 @@
 [package]
 name = "quadton-doctor"
-version = "0.1.0"
+version = "0.2.0"
 description = "Plain-English system doctor for Windows"
 edition = "2021"
 rust-version = "1.77.2"
@@ -16,7 +16,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 quadton-core = { path = "core" }
@@ -29,6 +29,9 @@ windows-sys = { version = "=0.59.0", features = [
   "Win32_Networking_WinSock",
   "Win32_Security",
   "Win32_System_Console",
+  "Win32_System_DataExchange",
+  "Win32_System_Memory",
+  "Win32_System_Ole",
   "Win32_Storage_FileSystem",
   "Win32_System_Threading",
   "Win32_UI_Shell",
