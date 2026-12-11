@@ -10,6 +10,6 @@ export default defineConfig({
   },
   build: {
     target: "chrome105",
-    minify: "esbuild",
+    minify: "oxc",
   },
 });
