@@ -401,6 +401,10 @@ mod tests {
             host_name: "PC".to_string(),
             collected_at: 0,
             tips: Vec::new(),
+            history: Vec::new(),
+            top_mover: None,
+            self_cost: Default::default(),
+            paused: false,
         }
     }
 

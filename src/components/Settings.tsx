@@ -19,11 +19,33 @@ const THEMES: { value: Theme; label: string }[] = [
 
 const RATES = [500, 1000, 2000, 5000];
 
+/** Every tip type the local rules can produce, so any of them can be muted. */
+const TIP_TYPES: { id: string; label: string }[] = [
+  { id: "ram_high", label: "Memory is almost full" },
+  { id: "cpu_sustained", label: "A program stays busy" },
+  { id: "disk_low", label: "A drive is almost full" },
+  { id: "startup_many", label: "Many startup apps" },
+  { id: "disk_busy", label: "Heavy disk use" },
+  { id: "background_many", label: "Many background apps" },
+  { id: "uptime_long", label: "Long time since a restart" },
+  { id: "network_busy", label: "Busy network" },
+];
+
 export default function SettingsPanel({ settings, snapshot, onChange, onNotice }: Props) {
   const [diagnostics, setDiagnostics] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const muted = (id: string) => settings.muted_tips.includes(id);
+
+  const allTypes = () => {
+    const types = [...TIP_TYPES];
+    for (const tip of snapshot.tips) {
+      if (!types.some((type) => type.id === tip.id)) {
+        types.push({ id: tip.id, label: tip.title });
+      }
+    }
+    return types;
+  };
 
   const toggleMute = (id: string) => {
     const next = muted(id)
@@ -114,29 +136,23 @@ export default function SettingsPanel({ settings, snapshot, onChange, onNotice }
       <section className="panel">
         <h2>Tip types</h2>
         <p className="settings-note">
-          Turn off a tip you do not want to see. It stays off until you turn it back on.
+          Turn off a tip type you do not want to see. It stays off until you turn it back
+          on, and a muted tip never changes a number or an action.
         </p>
-        {snapshot.tips.length === 0 ? (
-          <p className="empty-inline">No tips are active right now.</p>
-        ) : (
-          <ul className="mute-list">
-            {snapshot.tips.map((tip) => (
-              <li key={tip.id}>
-                <label className="switch">
-                  <input
-                    type="checkbox"
-                    checked={muted(tip.id)}
-                    onChange={() => toggleMute(tip.id)}
-                  />
-                  <span>
-                    {tip.title}
-                    <small className="muted"> · {tip.severity}</small>
-                  </span>
-                </label>
-              </li>
-            ))}
-          </ul>
-        )}
+        <ul className="mute-list">
+          {allTypes().map((type) => (
+            <li key={type.id}>
+              <label className="switch">
+                <input
+                  type="checkbox"
+                  checked={muted(type.id)}
+                  onChange={() => toggleMute(type.id)}
+                />
+                <span>{type.label}</span>
+              </label>
+            </li>
+          ))}
+        </ul>
       </section>
 
       <section className="panel">

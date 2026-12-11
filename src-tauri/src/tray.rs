@@ -74,9 +74,9 @@ pub fn update_tooltip(app: &AppHandle, snapshot: &Snapshot) {
         "Quadton Doctor — paused".to_string()
     } else {
         format!(
-            "Quadton Doctor — CPU {:.0}% · {:.1} GB used",
+            "Quadton Doctor — CPU {:.0}% · Memory {:.0}%",
             snapshot.cpu.usage,
-            snapshot.memory.used as f64 / 1_073_741_824.0
+            snapshot.memory.percent_used()
         )
     };
     let _ = tray.set_tooltip(Some(&text));

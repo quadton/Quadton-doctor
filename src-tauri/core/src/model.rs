@@ -64,6 +64,32 @@ pub struct NetStats {
     pub total_up: u64,
 }
 
+/// One second of the last minute, for the overview sparklines.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct HistoryPoint {
+    pub at: u64,
+    pub cpu: f32,
+    pub memory: u64,
+    pub disk: u64,
+    pub net: u64,
+}
+
+/// The process whose memory grew the most in the last minute.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Mover {
+    pub pid: u32,
+    pub name: String,
+    pub app_label: String,
+    pub growth: u64,
+}
+
+/// What Quadton Doctor itself is using right now.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SelfCost {
+    pub memory: u64,
+    pub cpu: f32,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct StartupStats {
     /// `None` means the list could not be read. The UI shows "not available".
@@ -155,6 +181,14 @@ pub struct Snapshot {
     pub host_name: String,
     pub collected_at: u64,
     pub tips: Vec<Tip>,
+    #[serde(default)]
+    pub history: Vec<HistoryPoint>,
+    #[serde(default)]
+    pub top_mover: Option<Mover>,
+    #[serde(default)]
+    pub self_cost: SelfCost,
+    #[serde(default)]
+    pub paused: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -219,5 +253,15 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(disk.percent_free(), 25.0);
+    }
+
+    /// Old snapshots (0.1.0) have no history fields; serde defaults keep them safe.
+    #[test]
+    fn new_snapshot_fields_have_safe_defaults() {
+        let snapshot = Snapshot::default();
+        assert!(snapshot.history.is_empty());
+        assert!(snapshot.top_mover.is_none());
+        assert_eq!(snapshot.self_cost, SelfCost::default());
+        assert!(!snapshot.paused);
     }
 }

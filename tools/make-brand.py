@@ -1,8 +1,9 @@
 """Build the Quadton brand files from the q mark.
 
-The mark is the yellow q on transparency: a thick bowl with a notch at the
-upper left and a long stem. Everything is drawn at 4x and scaled down so the
-edges stay smooth at 16 px.
+The mark is the yellow q on transparency: a thick bowl with a gap at the upper
+left, a gap where the stem joins, and a long stem with a slanted cut at the
+bottom. Everything is drawn at 4x and scaled down so the edges stay smooth at
+16 px. Brand yellow is #FBD020.
 """
 
 import math
@@ -17,56 +18,106 @@ SCALE = 4
 SIZE = 1024
 
 
+def _slash(draw, cx, cy, start, reach, angle_deg, width, fill):
+    """A thin straight cut along one radius, for the two gaps in the mark."""
+    angle = math.radians(angle_deg)
+    dx, dy = math.cos(angle), math.sin(angle)
+    nx, ny = -dy, dx
+    draw.polygon(
+        [
+            (cx + dx * start - nx * width, cy + dy * start - ny * width),
+            (cx + dx * reach - nx * width, cy + dy * reach - ny * width),
+            (cx + dx * reach + nx * width, cy + dy * reach + ny * width),
+            (cx + dx * start + nx * width, cy + dy * start + ny * width),
+        ],
+        fill=fill,
+    )
+
+
 def q_mark(size: int = SIZE) -> Image.Image:
     """The q on a transparent square."""
     big = size * SCALE
     image = Image.new("RGBA", (big, big), (0, 0, 0, 0))
     draw = ImageDraw.Draw(image)
 
-    # Bowl: a thick ring, centred a little left of the stem.
-    cx, cy = big * 0.445, big * 0.41
-    outer = big * 0.293
-    inner = big * 0.161
+    cx, cy = big * 0.495, big * 0.338
+    outer = big * 0.247
+    inner = big * 0.130
+
+    # Bowl: a thick ring.
     draw.ellipse((cx - outer, cy - outer, cx + outer, cy + outer), fill=YELLOW)
     draw.ellipse((cx - inner, cy - inner, cx + inner, cy + inner), fill=(0, 0, 0, 0))
 
-    # Stem: overlaps the bowl on the right, then runs down past the baseline.
-    stem_left = big * 0.60
-    stem_right = big * 0.735
-    stem_top = big * 0.34
-    stem_bottom = big * 0.885
+    # Stem: overlaps the bowl on the right, then runs down with a slanted cut.
+    radius = big * 0.05
+    stem_left = big * 0.645
+    stem_right = big * 0.746
+    stem_top = big * 0.318
+    stem_left_bottom = big * 0.790
+    stem_right_bottom = big * 0.898
     draw.rounded_rectangle(
-        (stem_left, stem_top, stem_right, stem_bottom),
-        radius=big * 0.062,
+        (stem_left, stem_top, stem_right, stem_top + radius * 2),
+        radius=radius,
+        fill=YELLOW,
+    )
+    draw.rectangle(
+        (stem_left, stem_top + radius, stem_right, stem_left_bottom),
+        fill=YELLOW,
+    )
+    draw.polygon(
+        [
+            (stem_left, stem_left_bottom - 1),
+            (stem_right, stem_left_bottom - 1),
+            (stem_right, stem_right_bottom),
+        ],
         fill=YELLOW,
     )
 
-    # The notch: one clean radial cut at the upper left of the bowl.
-    start, end = math.radians(202), math.radians(220)
-    notch = [(cx, cy)]
-    for step in range(21):
-        angle = start + (end - start) * step / 20
-        notch.append(
-            (
-                cx + (outer + big * 0.02) * math.cos(angle),
-                cy + (outer + big * 0.02) * math.sin(angle),
-            )
-        )
-    draw.polygon(notch, fill=(0, 0, 0, 0))
+    # Two clean gaps: one at the upper left of the bowl, one where the stem
+    # joins the bowl.
+    _slash(
+        draw,
+        cx,
+        cy,
+        inner * 0.92,
+        outer * 1.04,
+        207,
+        big * 0.013,
+        (0, 0, 0, 0),
+    )
+    _slash(
+        draw,
+        cx,
+        cy,
+        inner * 0.94,
+        outer * 1.02,
+        47,
+        big * 0.013,
+        (0, 0, 0, 0),
+    )
 
     return image.resize((size, size), Image.LANCZOS)
 
 
 def banner() -> Image.Image:
     """The wordmark for light surfaces: yellow q, dark 'quadton'."""
-    width, height = 1584, 396
-    image = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-    mark = q_mark(300)
-    image.alpha_composite(mark, (8, 48))
-
     font = ImageFont.truetype("/tmp/fonts/Poppins-Bold.ttf", 232)
-    draw = ImageDraw.Draw(image)
-    draw.text((330, 62), "quadton", font=font, fill=INK)
+    probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+    left, top, right, bottom = probe.textbbox((0, 0), "quadton", font=font)
+    text = Image.new("RGBA", (right - left + 8, bottom - top + 8), (0, 0, 0, 0))
+    ImageDraw.Draw(text).text((4 - left, 4 - top), "quadton", font=font, fill=INK)
+
+    mark_size = 300
+    mark = q_mark(mark_size)
+    gap = 24
+    margin = 10
+    width = margin + mark_size + gap + text.width + margin
+    height = mark_size + margin * 2
+    image = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    image.alpha_composite(mark, (margin, margin))
+    image.alpha_composite(
+        text, (margin + mark_size + gap, (height - text.height) // 2)
+    )
     return image
 
 

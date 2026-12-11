@@ -4,12 +4,12 @@
 //! second, processes every ~2 seconds, disks every 5 seconds. That keeps
 //! Quadton Doctor itself well under 2% CPU.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use quadton_core::{
-    self as core, CpuStats, DiskInfo, DiskIo, MemoryStats, NetStats, PowerInfo, ProcInfo, Snapshot,
-    SustainedCpu,
+    self as core, CpuStats, DiskInfo, DiskIo, HistoryPoint, MemoryStats, Mover, NetStats,
+    PowerInfo, ProcInfo, SelfCost, Snapshot, SustainedCpu,
 };
 use sysinfo::{Disks, Networks, ProcessesToUpdate, System};
 
@@ -45,6 +45,11 @@ pub struct Collector {
     disk_io: DiskIo,
     os_name: String,
     host_name: String,
+    /// The last 60 seconds, for the overview sparklines. Memory only.
+    history: Vec<HistoryPoint>,
+    /// When each process was first seen and how much memory it had then.
+    mem_start: HashMap<u32, (Instant, u64)>,
+    top_mover: Option<Mover>,
 }
 
 impl Collector {
@@ -70,6 +75,9 @@ impl Collector {
             disk_io: DiskIo::default(),
             os_name: System::name().unwrap_or_else(|| "Windows".to_string()),
             host_name: System::host_name().unwrap_or_default(),
+            history: Vec::new(),
+            mem_start: HashMap::new(),
+            top_mover: None,
         }
     }
 
@@ -133,9 +141,56 @@ impl Collector {
             host_name: self.host_name.clone(),
             collected_at: now_epoch(),
             tips: Vec::new(),
+            history: Vec::new(),
+            top_mover: None,
+            self_cost: SelfCost::default(),
+            paused: false,
         };
         snapshot.tips = core::tips::evaluate(&snapshot);
+        snapshot.self_cost = self.self_cost();
+        snapshot.top_mover = self.top_mover.clone();
+
+        // One point per second: a 0.5 s refresh replaces the current second
+        // instead of growing the buffer twice as fast.
+        let at = snapshot.collected_at;
+        let point = HistoryPoint {
+            at,
+            cpu: snapshot.cpu.usage,
+            memory: snapshot.memory.used,
+            disk: snapshot
+                .disk_io
+                .read_per_sec
+                .saturating_add(snapshot.disk_io.write_per_sec),
+            net: snapshot
+                .network
+                .down_per_sec
+                .saturating_add(snapshot.network.up_per_sec),
+        };
+        match self.history.last_mut() {
+            Some(last) if last.at == at => *last = point,
+            _ => self.history.push(point),
+        }
+        self.history
+            .retain(|point| at.saturating_sub(point.at) <= 60);
+        if self.history.len() > 61 {
+            let excess = self.history.len() - 61;
+            self.history.drain(0..excess);
+        }
+        snapshot.history = self.history.clone();
         snapshot
+    }
+
+    /// What this app itself uses, read from its own process entry.
+    fn self_cost(&self) -> SelfCost {
+        let pid = sysinfo::Pid::from_u32(std::process::id());
+        let cores = self.system.cpus().len().max(1) as f32;
+        match self.system.processes().get(&pid) {
+            Some(process) => SelfCost {
+                memory: process.memory(),
+                cpu: round1(process.cpu_usage() / cores),
+            },
+            None => SelfCost::default(),
+        }
     }
 
     pub fn process_name(&self, pid: u32) -> Option<String> {
@@ -255,6 +310,36 @@ impl Collector {
         self.sustained
             .sort_by(|a, b| b.avg_cpu.total_cmp(&a.avg_cpu));
         self.tracks = tracks;
+
+        // Memory growth since each process was first seen. A process must have
+        // been watched for most of a minute before it can be the top mover.
+        let now_instant = Instant::now();
+        let mut mover: Option<Mover> = None;
+        for process in &processes {
+            let entry = self
+                .mem_start
+                .entry(process.pid)
+                .or_insert((now_instant, process.memory));
+            let grown = process.memory.saturating_sub(entry.1);
+            if now_instant.duration_since(entry.0).as_secs() >= 55 && grown > 0 {
+                let better = match &mover {
+                    Some(current) => grown > current.growth,
+                    None => true,
+                };
+                if better {
+                    mover = Some(Mover {
+                        pid: process.pid,
+                        name: process.name.clone(),
+                        app_label: process.app_label.clone(),
+                        growth: grown,
+                    });
+                }
+            }
+        }
+        let live: HashSet<u32> = processes.iter().map(|process| process.pid).collect();
+        self.mem_start.retain(|pid, _| live.contains(pid));
+        self.top_mover = mover;
+
         self.processes = processes;
         self.disk_io = DiskIo {
             read_per_sec,
@@ -342,19 +427,31 @@ fn now_epoch() -> u64 {
 mod tests {
     use super::*;
 
-    /// A pass must fit easily inside the one second UI refresh.
+    /// A pass must stay inside the 15 ms budget in the 0.2.0 targets.
     #[test]
-    fn a_single_pass_is_well_under_one_second() {
+    fn a_single_pass_is_under_fifteen_milliseconds() {
         let mut collector = Collector::new();
         let _ = collector.snapshot();
         let passes = 30;
-        let start = Instant::now();
+        let mut samples = Vec::with_capacity(passes);
         for _ in 0..passes {
+            // Force the worst case: a pass that refreshes processes, network
+            // and disks, not one that reuses a cached list.
+            collector.last_process_refresh = None;
+            collector.last_network_refresh = Some(Instant::now() - Duration::from_secs(2));
+            collector.last_disk_refresh = Some(Instant::now() - Duration::from_secs(6));
+            let start = Instant::now();
             let _ = collector.snapshot();
+            samples.push(start.elapsed().as_secs_f64() * 1000.0);
         }
-        let per_pass = start.elapsed().as_secs_f64() / f64::from(passes);
-        println!("collection pass: {:.1} ms", per_pass * 1000.0);
-        assert!(per_pass < 0.5, "one pass took {:.1} ms", per_pass * 1000.0);
+        samples.sort_by(|a, b| a.total_cmp(b));
+        let median = samples[samples.len() / 2];
+        let worst = samples[samples.len() - 1];
+        println!("collection pass: median {median:.2} ms, worst {worst:.2} ms");
+        assert!(
+            median < 15.0,
+            "one pass took {median:.1} ms, over the 15 ms budget"
+        );
     }
 
     /// Long runs must not keep old PIDs or per-process tracks around.
@@ -387,5 +484,14 @@ mod tests {
         );
         assert!(collector.sustained.len() <= collector.processes.len());
         assert!(collector.net_totals.len() <= collector.networks.len());
+        assert!(
+            collector.history.len() <= 61,
+            "history grew to {} points",
+            collector.history.len()
+        );
+        assert!(
+            collector.mem_start.len() <= collector.processes.len(),
+            "memory baselines outgrew the process table"
+        );
     }
 }

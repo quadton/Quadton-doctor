@@ -55,7 +55,10 @@ pub fn report() -> String {
 
     system.refresh_memory();
     if system.total_memory() == 0 {
-        let _ = writeln!(out, "memory: FAILED: Windows did not report installed memory");
+        let _ = writeln!(
+            out,
+            "memory: FAILED: Windows did not report installed memory"
+        );
     } else {
         let _ = writeln!(
             out,

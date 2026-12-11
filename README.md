@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/banner.png" alt="q quadton" width="320"></p>
+
 # Quadton Doctor
 
 A calm system doctor for Windows. It shows what the PC is doing, explains in plain
@@ -6,6 +8,27 @@ Manager for people who do not know what a PID is.
 
 **Everything runs on your PC. Quadton Doctor never connects to the internet.** No
 telemetry, no analytics, no AI service, no update check.
+
+## What is new in 0.2.0
+
+- The real Quadton look: the yellow q icon, the wordmark, and Light and Dark themes
+  that follow Windows by default. The light theme uses a soft grey page with white
+  cards and a sky-blue accent. The dark theme uses banana yellow (#FBD020).
+- Sparklines for the last 60 seconds of CPU, memory, disk and network. They live in
+  memory only: no files, no database.
+- Top mover: the process whose memory grew most in the last minute, with the number.
+- Self cost: what Quadton Doctor itself uses, read from its own process.
+- A tray icon with Open, Pause monitoring and Quit. Closing the window hides it to the
+  tray; the tray menu is the only way to quit.
+- Refresh rate of 0.5, 1, 2 or 5 seconds, plus a pause button in the header.
+- Process filters: only apps, hide Windows processes, and one app group. Remembered.
+- Right-click a process to copy a clean summary. Ctrl+F focuses the search; Escape
+  closes any dialog or panel.
+- A settings panel with a mute switch per tip type, and an in-app diagnostics page
+  with the same report as `--diagnostics` and a copy button.
+
+Settings live in one file, `%APPDATA%\QuadtonDoctor\settings.json`. No registry
+writes, no autostart entry, nothing outside that folder.
 
 ## Features
 
@@ -62,7 +85,7 @@ bypass the Windows prompt. Rights are not remembered after the app closes.
 ## Install the built app
 
 1. Open the [latest release](https://github.com/quadton/Quadton-doctor/releases/latest).
-2. Download `Quadton Doctor_0.1.0_x64-setup.exe` (recommended) or the `.msi`.
+2. Download `Quadton Doctor_0.2.0_x64-setup.exe` (recommended) or the `.msi`.
 3. Run it. Windows SmartScreen may warn because the build is not code-signed: choose
    **More info**, then **Run anyway**.
 4. Start **Quadton Doctor** from the Start menu.
@@ -103,6 +126,10 @@ cargo test --locked
 cargo audit
 ```
 
+One test fails if a single collection pass takes 15 ms or more (median of 30 passes),
+and another fails if the process list, CPU tracks, sparkline history or per-process
+memory baselines grow without bound.
+
 `Cargo.lock` and `package-lock.json` are committed on purpose. An unsigned binary
 must build from the exact dependency versions that were tested, not from whatever
 is newest on build day.
@@ -130,11 +157,11 @@ src-tauri/core/         pure logic: data model, tip rules, temp path safety
 - No `unwrap()` on anything that can fail at runtime; missing data becomes "not
   available" in the UI.
 
-## Known limits in v1
+## Known limits in 0.2.0
 
 - Windows reports no per-app byte counts, so the network tip combines the total speed
   with the number of open TCP connections for each app. The tip says so in its evidence.
-- Startup apps are read-only in v1: the app opens the Windows settings page instead of
+- Startup apps are read-only: the app opens the Windows settings page instead of
   disabling entries.
 - The power plan change usually needs administrator rights; the app asks Windows for
   them by relaunching when you agree.
