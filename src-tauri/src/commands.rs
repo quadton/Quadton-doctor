@@ -1,26 +1,18 @@
 //! Commands the UI can call. Nothing here runs on its own.
 
 use std::sync::{Mutex, MutexGuard};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use quadton_core::{PowerInfo, Snapshot, Status, TempCleanResult, TempScan};
 use tauri::State;
 
 use crate::actions::{self, clean, explorer, process};
 use crate::monitoring::power as power_plan;
-use crate::state::AppState;
+use crate::state::{now_epoch, AppState};
 use crate::winapi;
 
 /// A poisoned lock only means another thread panicked; the data is still usable.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|error| error.into_inner())
-}
-
-fn now_epoch() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_secs())
-        .unwrap_or(0)
 }
 
 #[tauri::command]
@@ -40,6 +32,16 @@ pub fn get_status(state: State<'_, AppState>) -> Status {
     }
 }
 
+/// The UI calls this only when the user presses the confirm button.
+#[tauri::command]
+pub fn confirm_action(
+    state: State<'_, AppState>,
+    action: String,
+    target: String,
+) -> Result<(), String> {
+    state.confirmations.stage(&action, &target, now_epoch())
+}
+
 #[tauri::command]
 pub fn end_process(state: State<'_, AppState>, pid: u32, name: String) -> Result<String, String> {
     {
@@ -55,6 +57,9 @@ pub fn end_process(state: State<'_, AppState>, pid: u32, name: String) -> Result
             Some(_) => {}
         }
     }
+    state
+        .confirmations
+        .take("end_process", &pid.to_string(), now_epoch())?;
     process::end_process(pid, &name)
 }
 
@@ -64,6 +69,7 @@ pub fn end_app(state: State<'_, AppState>, app: String) -> Result<process::Group
     let label = collector
         .app_label(&app)
         .ok_or_else(|| "That app is no longer running. Nothing changed.".to_string())?;
+    state.confirmations.take("end_app", &app, now_epoch())?;
     let mut pids = collector.app_pids(&app);
     drop(collector);
     pids.retain(|pid| *pid > 4 && *pid != std::process::id());
@@ -102,6 +108,9 @@ pub fn scan_temp(state: State<'_, AppState>) -> TempScan {
 
 #[tauri::command]
 pub fn clean_temp(state: State<'_, AppState>) -> Result<TempCleanResult, String> {
+    state
+        .confirmations
+        .take("clean_temp", "temp", now_epoch())?;
     let plan = {
         let mut stored = lock(&state.temp_plan);
         stored
@@ -141,7 +150,10 @@ pub fn set_power_plan(state: State<'_, AppState>, plan: String) -> Result<PowerI
 }
 
 #[tauri::command]
-pub fn restart_explorer() -> Result<String, String> {
+pub fn restart_explorer(state: State<'_, AppState>) -> Result<String, String> {
+    state
+        .confirmations
+        .take("restart_explorer", "explorer", now_epoch())?;
     explorer::restart_explorer()
 }
 
