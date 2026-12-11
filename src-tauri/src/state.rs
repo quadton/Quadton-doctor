@@ -1,7 +1,9 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use quadton_core::TempPlan;
+use quadton_core::settings::Settings;
+use quadton_core::{Snapshot, TempPlan};
 
 use crate::monitoring::collector::Collector;
 
@@ -72,15 +74,28 @@ pub struct AppState {
     /// The exact list of files the user was shown. Cleaning uses only this.
     pub temp_plan: Mutex<Option<TempPlan>>,
     pub confirmations: Confirmations,
+    pub settings: Mutex<Settings>,
+    pub paused: AtomicBool,
+    /// The last snapshot, so a pause freezes the numbers instead of the UI.
+    pub last_snapshot: Mutex<Option<Snapshot>>,
 }
 
 impl AppState {
     pub fn new() -> Self {
+        let settings = crate::settings::load();
+        let paused = settings.paused;
         Self {
             collector: Mutex::new(Collector::new()),
             temp_plan: Mutex::new(None),
             confirmations: Confirmations::new(),
+            settings: Mutex::new(settings),
+            paused: AtomicBool::new(paused),
+            last_snapshot: Mutex::new(None),
         }
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.paused.load(Ordering::Relaxed)
     }
 }
 
