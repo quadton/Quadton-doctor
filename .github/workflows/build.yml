@@ -1,10 +1,105 @@
 name: build
 
 on:
+  push:
+    branches: [main]
+  pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  VERSION: 0.3.0
+
 jobs:
-  probe:
+  audit:
     runs-on: ubuntu-latest
     steps:
-      - run: echo probe
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - run: cargo audit --deny warnings --file src-tauri/Cargo.lock
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm audit --audit-level=high
+
+  checks:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: npm run lint
+      - name: Format
+        working-directory: src-tauri
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        working-directory: src-tauri
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Tests
+        working-directory: src-tauri
+        run: cargo test --locked -- --nocapture
+
+  windows:
+    runs-on: windows-latest
+    needs: [audit, checks]
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+      - run: npm ci --no-audit --no-fund
+      - name: Build
+        run: npm run tauri build
+      - name: Portable zip
+        shell: pwsh
+        run: ./.github/portable.ps1
+      - name: Release files and notes
+        shell: bash
+        run: ./.github/release.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quadton-doctor-windows
+          if-no-files-found: error
+          path: release/*
+      - name: Tag
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          git tag -f v0.3.0 "$GITHUB_SHA"
+          git push -f origin v0.3.0
+      - name: Release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.3.0
+          name: Quadton Doctor v0.3.0
+          body_path: release-notes.md
+          files: |
+            release/Quadton.Doctor_0.3.0_x64-setup.exe
+            release/Quadton.Doctor_0.3.0_x64_en-US.msi
+            release/Quadton.Doctor_0.3.0_x64_portable.zip
