@@ -4,10 +4,12 @@ mod actions;
 mod commands;
 mod diag;
 mod monitoring;
+mod settings;
 mod state;
+mod tray;
 mod winapi;
 
-use tauri::{Url, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Manager, Url, WebviewUrl, WebviewWindowBuilder};
 
 pub fn run() {
     // Not a single network call: everything below reads local data only.
@@ -15,10 +17,16 @@ pub fn run() {
         .manage(state::AppState::new())
         .setup(|app| {
             build_main_window(app)?;
+            tray::build(app)?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_snapshot,
+            commands::get_settings,
+            commands::save_settings,
+            commands::set_paused,
+            commands::get_diagnostics,
+            commands::copy_summary,
             commands::get_status,
             commands::confirm_action,
             commands::end_process,
@@ -56,6 +64,17 @@ fn build_main_window(app: &mut tauri::App) -> tauri::Result<()> {
         // The window may only show the bundled app, never a remote page.
         .on_navigation(move |url| is_local_url(url, dev_url.as_ref()))
         .build()?;
+
+    // Closing the window hides it to the tray. Quit lives in the tray menu only.
+    if let Some(window) = app.get_webview_window("main") {
+        let handle = window.clone();
+        window.on_window_event(move |event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = handle.hide();
+            }
+        });
+    }
     Ok(())
 }
 
