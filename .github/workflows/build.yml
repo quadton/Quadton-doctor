@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -21,7 +21,8 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
+          cache: npm
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -37,6 +38,9 @@ jobs:
       - name: Build frontend (needed by the Rust build)
         run: npm run build
 
+      - name: Lint the frontend
+        run: npm run lint
+
       - name: Check formatting
         working-directory: src-tauri
         run: cargo fmt --all -- --check
@@ -45,20 +49,23 @@ jobs:
         working-directory: src-tauri
         run: cargo clippy --all-targets -- -D warnings
 
-      - name: Run tests (tip engine, temp safety, power parsing)
+      - name: Run tests (tip engine, temp safety, power parsing, stability)
         working-directory: src-tauri
-        run: cargo test
+        run: cargo test -- --nocapture
 
   windows:
     name: Windows build and release
     needs: checks
     runs-on: windows-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
+          cache: npm
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -95,6 +102,8 @@ jobs:
             choose "More info" then "Run anyway".
 
             Everything works offline. Nothing is sent anywhere.
+            If something goes wrong, run `Quadton Doctor.exe --diagnostics` from Command Prompt
+            and include the output in your report.
           files: |
             src-tauri/target/release/bundle/msi/*.msi
             src-tauri/target/release/bundle/nsis/*.exe
