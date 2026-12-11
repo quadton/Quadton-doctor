@@ -12,14 +12,11 @@ pub struct GroupEnd {
     pub failures: Vec<String>,
 }
 
+/// End one process. The name is checked on the same open handle that ends it,
+/// so a recycled PID is never hit.
 pub fn end_process(pid: u32, name: &str) -> Result<String, String> {
     check_own_target(pid)?;
-    winapi::terminate(pid)?;
-    if !winapi::wait_for_exit(pid, 3_000) {
-        return Err(format!(
-            "Windows accepted the request for {name} (PID {pid}) but it is still running. Nothing was confirmed."
-        ));
-    }
+    winapi::terminate_named(pid, name)?;
     Ok(format!("{name} (PID {pid}) has ended."))
 }
 

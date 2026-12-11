@@ -115,13 +115,7 @@ pub fn report() -> String {
             let free = free_space(root, &disks)
                 .map(size)
                 .unwrap_or_else(|| "unknown".to_string());
-            let _ = writeln!(
-                out,
-                "  {} (short: {}) free {}",
-                root.display(),
-                shorten(root),
-                free
-            );
+            let _ = writeln!(out, "  {} free {}", shorten(root), free);
         }
     }
 
@@ -165,15 +159,61 @@ fn free_space(root: &Path, disks: &Disks) -> Option<u64> {
 /// Replace a home folder prefix so a report does not reveal the user name.
 fn shorten(path: &Path) -> String {
     let text = path.display().to_string();
+    let mut prefixes: Vec<String> = Vec::new();
     for variable in ["USERPROFILE", "HOME"] {
         if let Some(value) = std::env::var_os(variable) {
-            let value = value.to_string_lossy();
-            if !value.is_empty() && text.to_lowercase().starts_with(&value.to_lowercase()) {
-                return format!("%USERPROFILE%{}", &text[value.len()..]);
+            let value = value.to_string_lossy().to_string();
+            if !value.is_empty() {
+                prefixes.push(value);
+            }
+        }
+    }
+    let shortened = redact(&text, &prefixes);
+    if shortened != text {
+        return shortened;
+    }
+    // A TEMP folder can sit outside the profile, on another drive for example.
+    // The user-name folder is still in the path, so replace that one segment.
+    for prefix in &prefixes {
+        if let Some(name) = Path::new(prefix).file_name().and_then(|name| name.to_str()) {
+            if let Some(rest) = hide_user_segment(&text, name) {
+                return rest;
             }
         }
     }
     text
+}
+
+/// Replace a home prefix, ignoring case. The byte offsets are only used when
+/// `str::get` returns `Some`, so a strange case fold cannot split a character.
+fn redact(text: &str, prefixes: &[String]) -> String {
+    for prefix in prefixes {
+        if prefix.is_empty() {
+            continue;
+        }
+        let Some(head) = text.get(..prefix.len()) else {
+            continue;
+        };
+        if head.to_lowercase() == prefix.to_lowercase() {
+            let rest = text.get(prefix.len()..).unwrap_or("");
+            return format!("%USERPROFILE%{rest}");
+        }
+    }
+    text.to_string()
+}
+
+/// Replace a folder named after the user with `%USERPROFILE%`, wherever it is.
+fn hide_user_segment(text: &str, name: &str) -> Option<String> {
+    let wanted = name.to_lowercase();
+    for (index, _) in text.match_indices(['\\', '/']) {
+        let rest = text.get(index + 1..)?;
+        let end = rest.find(['\\', '/']).unwrap_or(rest.len());
+        if rest.get(..end)?.to_lowercase() == wanted {
+            let tail = rest.get(end..)?;
+            return Some(format!("%USERPROFILE%{tail}"));
+        }
+    }
+    None
 }
 
 fn size(bytes: u64) -> String {
@@ -200,3 +240,38 @@ fn attach_console() {
 
 #[cfg(not(windows))]
 fn attach_console() {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_profile_prefix_is_hidden() {
+        let text = r"C:\Users\Ann\AppData\Local\Temp";
+        assert_eq!(
+            redact(text, &[r"c:\users\ann".to_string()]),
+            r"%USERPROFILE%\AppData\Local\Temp"
+        );
+    }
+
+    #[test]
+    fn a_temp_folder_outside_the_profile_hides_the_user_name() {
+        let text = r"D:\Users\Ann\Temp";
+        assert_eq!(
+            hide_user_segment(text, "Ann").as_deref(),
+            Some(r"%USERPROFILE%\Temp")
+        );
+        assert_eq!(hide_user_segment(text, "Bob"), None);
+        assert_eq!(hide_user_segment(r"C:\Temp", "Ann"), None);
+    }
+
+    #[test]
+    fn strange_case_folding_cannot_split_a_character() {
+        // The uppercase sharp s folds to a shorter string in bytes.
+        let text = "ß/tmp";
+        assert_eq!(redact(text, &["ẞ".to_string()]), text);
+        // A prefix longer than the text must not be sliced either.
+        assert_eq!(redact("a", &["İstanbul".to_string()]), "a");
+        assert_eq!(redact("", &["".to_string()]), "");
+    }
+}

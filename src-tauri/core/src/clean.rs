@@ -161,10 +161,23 @@ pub fn delete(
         );
     }
 
+    // The roots as the filesystem sees them. A link at a root itself is fine;
+    // every folder below it must resolve inside this real path.
+    let real_roots: Vec<PathBuf> = allowed_roots
+        .iter()
+        .filter_map(|root| canonical(root))
+        .collect();
+
     let mut result = TempCleanResult::default();
     for entry in &plan.entries {
         let path = Path::new(&entry.path);
         if !allowed_roots.iter().any(|root| path_within(root, path)) {
+            result.skipped += 1;
+            continue;
+        }
+        // Check the folders, not only the last name: after the scan a folder in
+        // the path can be replaced by a link or junction that leads elsewhere.
+        if !parent_is_safe(path, &real_roots) {
             result.skipped += 1;
             continue;
         }
@@ -189,6 +202,76 @@ pub fn delete(
         }
     }
     Ok(result)
+}
+
+/// True when the file's folder still resolves inside a real root and no folder
+/// between the root and the file is a link or junction.
+fn parent_is_safe(path: &Path, real_roots: &[PathBuf]) -> bool {
+    let Some(parent) = path.parent() else {
+        return false;
+    };
+    let Some(real_parent) = canonical(parent) else {
+        return false;
+    };
+    real_roots
+        .iter()
+        .any(|root| within_or_equal(root, &real_parent) && !has_reparse_point(root, &real_parent))
+}
+
+fn comparable(path: &Path) -> String {
+    let text = path
+        .to_string_lossy()
+        .replace('/', r"\")
+        .trim_end_matches('\\')
+        .to_string();
+    if cfg!(windows) {
+        text.to_lowercase()
+    } else {
+        text
+    }
+}
+
+/// True when `candidate` is `root` itself or a path strictly inside it.
+fn within_or_equal(root: &Path, candidate: &Path) -> bool {
+    let root = comparable(root);
+    let candidate = comparable(candidate);
+    candidate == root
+        || (candidate.len() > root.len()
+            && candidate.starts_with(&root)
+            && candidate.as_bytes().get(root.len()) == Some(&b'\\'))
+}
+
+/// Walk from `deep` up to `root`; any link, junction or unreadable folder is a
+/// reason to leave the file alone.
+fn has_reparse_point(root: &Path, deep: &Path) -> bool {
+    let root_text = comparable(root);
+    for ancestor in deep.ancestors() {
+        if comparable(ancestor) == root_text {
+            return false;
+        }
+        if !within_or_equal(root, ancestor) {
+            return true;
+        }
+        match fs::symlink_metadata(ancestor) {
+            Ok(metadata) if is_reparse_point(&metadata) => return true,
+            Ok(_) => {}
+            Err(_) => return true,
+        }
+    }
+    true
+}
+
+fn is_reparse_point(metadata: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+    #[cfg(not(windows))]
+    {
+        metadata.file_type().is_symlink()
+    }
 }
 
 fn canonical(path: &Path) -> Option<PathBuf> {
@@ -491,6 +574,81 @@ mod tests {
         assert!(outside.exists());
         assert!(link.exists(), "the link itself is left alone");
         let _ = fs::remove_file(&outside);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_swapped_for_a_symlink_after_the_scan_deletes_nothing() {
+        use std::os::unix::fs::symlink;
+        let scratch = Scratch::new("swap-link");
+        let inside = scratch.root.join("sub");
+        fs::create_dir_all(&inside).expect("subdir");
+        scratch.file("sub/victim.tmp", 6);
+
+        let outside = scratch
+            .root
+            .join("..")
+            .join(format!("quadton-outside-{}-swap", std::process::id()));
+        fs::create_dir_all(&outside).expect("outside dir");
+        fs::write(outside.join("victim.tmp"), b"secret").expect("outside file");
+
+        let plan = plan_for(&scratch.root);
+        assert_eq!(plan.entries.len(), 1);
+
+        // The scan is done. Now replace the scanned folder with a link out.
+        fs::remove_dir_all(&inside).expect("remove scanned folder");
+        symlink(&outside, &inside).expect("symlink");
+
+        let result = delete(&plan, std::slice::from_ref(&scratch.root), plan.created_at)
+            .expect("delete returns a result");
+        assert_eq!(result.deleted, 0, "a swapped folder must delete nothing");
+        assert_eq!(result.bytes_freed, 0);
+        assert_eq!(result.skipped, 1);
+        assert!(
+            outside.join("victim.tmp").exists(),
+            "the file outside the root must survive"
+        );
+        let _ = fs::remove_dir_all(&outside);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_swapped_for_a_junction_after_the_scan_deletes_nothing() {
+        let scratch = Scratch::new("swap-junction");
+        let inside = scratch.root.join("sub");
+        fs::create_dir_all(&inside).expect("subdir");
+        scratch.file("sub/victim.tmp", 6);
+
+        let outside = scratch.root.join("..").join(format!(
+            "quadton-outside-{}-swap-junction",
+            std::process::id()
+        ));
+        fs::create_dir_all(&outside).expect("outside dir");
+        fs::write(outside.join("victim.tmp"), b"secret").expect("outside file");
+
+        let plan = plan_for(&scratch.root);
+        assert_eq!(plan.entries.len(), 1);
+
+        fs::remove_dir_all(&inside).expect("remove scanned folder");
+        let status = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&inside)
+            .arg(&outside)
+            .status();
+        let made = matches!(status, Ok(code) if code.success());
+        if made {
+            let result = delete(&plan, std::slice::from_ref(&scratch.root), plan.created_at)
+                .expect("delete returns a result");
+            assert_eq!(result.deleted, 0, "a swapped folder must delete nothing");
+            assert_eq!(result.bytes_freed, 0);
+            assert_eq!(result.skipped, 1);
+            assert!(
+                outside.join("victim.tmp").exists(),
+                "the file outside the root must survive"
+            );
+            let _ = fs::remove_dir(&inside);
+        }
+        let _ = fs::remove_dir_all(&outside);
     }
 
     #[cfg(windows)]

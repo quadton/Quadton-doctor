@@ -119,21 +119,30 @@ pub fn end_app(state: State<'_, AppState>, app: String) -> Result<process::Group
         .app_label(&app)
         .ok_or_else(|| "That app is no longer running. Nothing changed.".to_string())?;
     state.confirmations.take("end_app", &app, now_epoch())?;
-    let mut pids = collector.app_pids(&app);
+    let mut targets: Vec<(u32, String)> = Vec::new();
+    for pid in collector.app_pids(&app) {
+        if pid <= 4 || pid == std::process::id() {
+            continue;
+        }
+        // Each PID is checked against its own name on the handle that ends it,
+        // not against the group label.
+        if let Some(name) = collector.process_name(pid) {
+            targets.push((pid, name));
+        }
+    }
     drop(collector);
-    pids.retain(|pid| *pid > 4 && *pid != std::process::id());
 
-    if pids.is_empty() {
+    if targets.is_empty() {
         return Err(format!("{label} has no processes left to end."));
     }
 
     let mut result = process::GroupEnd {
         ended: 0,
-        total: pids.len(),
+        total: targets.len(),
         failures: Vec::new(),
     };
-    for pid in pids {
-        match process::end_process(pid, &label) {
+    for (pid, name) in targets {
+        match process::end_process(pid, &name) {
             Ok(_) => result.ended += 1,
             Err(error) => result.failures.push(error),
         }

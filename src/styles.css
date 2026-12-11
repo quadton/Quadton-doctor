@@ -6,8 +6,8 @@
   --line: #26303c;
   --text: #e8eef5;
   --muted: #93a1b1;
-  --accent: #54d6a6;
-  --accent-ink: #062b1e;
+  --accent: #5ac8fa;
+  --accent-ink: #06283a;
   --danger: #f4796b;
   --danger-ink: #2a0b08;
   --warn: #f3c969;
@@ -126,7 +126,7 @@ p {
 }
 
 .nav-item.active {
-  background: rgba(84, 214, 166, 0.12);
+  background: rgba(90, 200, 250, 0.12);
   color: var(--text);
   box-shadow: inset 2px 0 0 var(--accent);
 }
@@ -159,7 +159,7 @@ p {
 .admin-chip {
   padding: 5px 9px;
   border-radius: 8px;
-  border: 1px solid rgba(84, 214, 166, 0.35);
+  border: 1px solid rgba(90, 200, 250, 0.35);
   color: var(--accent);
   font-size: 11px;
 }
@@ -236,8 +236,8 @@ p {
 }
 
 .banner.ok {
-  border-color: rgba(84, 214, 166, 0.45);
-  background: rgba(84, 214, 166, 0.1);
+  border-color: rgba(90, 200, 250, 0.45);
+  background: rgba(90, 200, 250, 0.1);
 }
 
 .banner.error {

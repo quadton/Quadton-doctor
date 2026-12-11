@@ -3,8 +3,11 @@
 Input: assets/icon-1024.png (the yellow q on a transparent 1024 canvas) and
 assets/banner.png (the "q quadton" wordmark on transparency). Everything else
 is derived from those two files, so the mark can never drift from the source.
+assets/icon.svg is the same 1024 PNG embedded in an SVG wrapper, for the places
+that ask for a vector file.
 """
 
+import base64
 from pathlib import Path
 
 from PIL import Image
@@ -50,6 +53,18 @@ def banner() -> Image.Image:
     return Image.open(BANNER).convert("RGBA")
 
 
+def icon_svg() -> str:
+    """The real q mark, base64 inside an SVG of the same 1024 box."""
+    data = base64.b64encode(ICON.read_bytes()).decode("ascii")
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" '
+        'viewBox="0 0 1024 1024">\n'
+        '  <image width="1024" height="1024" '
+        f'href="data:image/png;base64,{data}"/>\n'
+        "</svg>\n"
+    )
+
+
 def main() -> None:
     icons = ROOT / "src-tauri" / "icons"
     public = ROOT / "public"
@@ -75,6 +90,9 @@ def main() -> None:
     q_crop(256).save(public / "q-mark.png")
 
     banner().save(public / "banner.png")
+
+    # The SVG is not drawn: it carries the source PNG itself.
+    (ROOT / "assets" / "icon.svg").write_text(icon_svg(), encoding="utf-8")
 
     print("brand files written from the real art")
 

@@ -179,8 +179,9 @@ report:
 
 It prints the Windows version and build, whether the app runs as administrator, the
 app version, which data sources could be read, and the temporary folders with their
-free space. A home path is shortened to `%USERPROFILE%`. It prints to the screen
-only: no network, no upload, no file written.
+free space. A home path is shortened to `%USERPROFILE%`, and so is a TEMP folder
+that lives outside the profile. It prints to the screen only: no network, no
+upload, no file written.
 
 ## Security notes
 
@@ -197,8 +198,10 @@ only: no network, no upload, no file written.
   relaunching itself; it never stores or reuses rights after it closes.
 - **Temporary cleaner.** It can delete only files it listed after a scan, inside
   the `TEMP`, `TMP` and `%LOCALAPPDATA%\Temp` folders. It never follows a symlink or
-  junction out of those folders, never deletes folders, and skips files that are in
-  use or changed since the scan. A scan is refused after 15 minutes.
+  junction out of those folders: just before each delete it resolves the file's
+  folder again, skips anything outside the real root, and skips a folder that is a
+  link or junction. It never deletes folders, and skips files that are in use or
+  changed since the scan. A scan is refused after 15 minutes.
 - **Confirmation is checked twice.** The React dialog asks first, and the Rust side
   refuses an end-process, end-app, temp-clean or Explorer-restart command unless the
   exact target was just confirmed and the confirmation is less than two minutes old.
