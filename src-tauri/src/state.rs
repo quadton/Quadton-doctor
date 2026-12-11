@@ -1,13 +1,77 @@
 use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use quadton_core::TempPlan;
 
 use crate::monitoring::collector::Collector;
 
+/// A confirmation is valid for this long before the UI must ask again.
+const TICKET_TTL_SECS: u64 = 120;
+/// Destructive actions the backend will accept a confirmation for.
+const ACTIONS: [&str; 4] = ["end_process", "end_app", "clean_temp", "restart_explorer"];
+
+struct Ticket {
+    action: String,
+    target: String,
+    created_at: u64,
+}
+
+/// One-use confirmations. The React dialog is not the only gate: every
+/// destructive command must first stage its exact target here.
+pub struct Confirmations {
+    ticket: Mutex<Option<Ticket>>,
+}
+
+impl Confirmations {
+    fn new() -> Self {
+        Self {
+            ticket: Mutex::new(None),
+        }
+    }
+
+    fn slot(&self) -> std::sync::MutexGuard<'_, Option<Ticket>> {
+        self.ticket
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+    }
+
+    /// Record that the user confirmed `action` for `target`.
+    pub fn stage(&self, action: &str, target: &str, now: u64) -> Result<(), String> {
+        if !ACTIONS.contains(&action) {
+            return Err(format!("Unknown action: {action}"));
+        }
+        if target.trim().is_empty() {
+            return Err("The action has no target. Nothing changed.".to_string());
+        }
+        *self.slot() = Some(Ticket {
+            action: action.to_string(),
+            target: target.to_string(),
+            created_at: now,
+        });
+        Ok(())
+    }
+
+    /// Consume the confirmation. The action fails unless it matches exactly.
+    pub fn take(&self, action: &str, target: &str, now: u64) -> Result<(), String> {
+        let ticket = self
+            .slot()
+            .take()
+            .ok_or_else(|| "This action was not confirmed. Nothing changed.".to_string())?;
+        if ticket.action != action || ticket.target != target {
+            return Err("The confirmed target changed. Nothing changed.".to_string());
+        }
+        if now.saturating_sub(ticket.created_at) > TICKET_TTL_SECS {
+            return Err("That confirmation expired. Please confirm again.".to_string());
+        }
+        Ok(())
+    }
+}
+
 pub struct AppState {
     pub collector: Mutex<Collector>,
     /// The exact list of files the user was shown. Cleaning uses only this.
     pub temp_plan: Mutex<Option<TempPlan>>,
+    pub confirmations: Confirmations,
 }
 
 impl AppState {
@@ -15,6 +79,49 @@ impl AppState {
         Self {
             collector: Mutex::new(Collector::new()),
             temp_plan: Mutex::new(None),
+            confirmations: Confirmations::new(),
         }
+    }
+}
+
+pub fn now_epoch() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_confirmed_action_can_run_once() {
+        let gate = Confirmations::new();
+        gate.stage("end_process", "4242", 100).expect("stage");
+        assert!(gate.take("end_process", "4242", 100).is_ok());
+        assert!(gate.take("end_process", "4242", 100).is_err());
+    }
+
+    #[test]
+    fn a_changed_target_is_refused() {
+        let gate = Confirmations::new();
+        gate.stage("end_app", "chrome.exe", 100).expect("stage");
+        assert!(gate.take("end_app", "edge.exe", 100).is_err());
+    }
+
+    #[test]
+    fn an_old_confirmation_expires() {
+        let gate = Confirmations::new();
+        gate.stage("clean_temp", "temp", 100).expect("stage");
+        assert!(gate
+            .take("clean_temp", "temp", 100 + TICKET_TTL_SECS + 1)
+            .is_err());
+    }
+
+    #[test]
+    fn an_unknown_action_is_refused() {
+        let gate = Confirmations::new();
+        assert!(gate.stage("format_disk", "c:", 100).is_err());
     }
 }
