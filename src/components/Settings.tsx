@@ -194,7 +194,9 @@ export default function SettingsPanel({ settings, snapshot, onChange, onNotice }
       </section>
 
       <section className="panel about">
-        <img className="about-banner" src="/banner.png" alt="q quadton" />
+        <span className="about-tile">
+          <img className="about-banner" src="/banner.png" alt="q quadton" />
+        </span>
         <p className="about-text">
           Quadton Doctor 0.2.0. A calm, offline system doctor for Windows. It reads this PC
           only and sends nothing anywhere.
