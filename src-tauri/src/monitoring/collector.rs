@@ -309,7 +309,12 @@ impl Collector {
 
 fn totals(networks: &Networks) -> HashMap<String, (u64, u64)> {
     let mut totals = HashMap::new();
-    defer!();
+    for (name, data) in networks.iter() {
+        totals.insert(
+            name.clone(),
+            (data.total_received(), data.total_transmitted()),
+        );
+    }
     totals
 }
 
