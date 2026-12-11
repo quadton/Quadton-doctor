@@ -5,13 +5,18 @@
 use std::collections::{HashMap, HashSet};
 
 use windows_sys::Win32::Foundation::{
-    CloseHandle, GetLastError, BOOL, ERROR_INSUFFICIENT_BUFFER, HWND, LPARAM,
+    CloseHandle, GetLastError, GlobalFree, BOOL, ERROR_INSUFFICIENT_BUFFER, HWND, LPARAM,
 };
 use windows_sys::Win32::NetworkManagement::IpHelper::{
     GetExtendedTcpTable, MIB_TCPTABLE_OWNER_PID, TCP_TABLE_OWNER_PID_ALL,
 };
 use windows_sys::Win32::Networking::WinSock::AF_INET;
 use windows_sys::Win32::Storage::FileSystem::SYNCHRONIZE;
+use windows_sys::Win32::System::DataExchange::{
+    CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
+};
+use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+use windows_sys::Win32::System::Ole::CF_UNICODETEXT;
 use windows_sys::Win32::System::Threading::{
     OpenProcess, TerminateProcess, WaitForSingleObject, PROCESS_TERMINATE,
 };
@@ -143,6 +148,42 @@ pub fn relaunch_elevated() -> Result<(), String> {
             31 => "Windows could not open an admin copy because no administrator account is available.".to_string(),
             _ => format!("Windows could not open an admin copy (code {code})."),
         });
+    }
+    Ok(())
+}
+
+/// Put plain text on the clipboard. Used by the process right-click summary.
+pub fn copy_text(text: &str) -> Result<(), String> {
+    let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    let bytes = wide.len() * std::mem::size_of::<u16>();
+    unsafe {
+        if OpenClipboard(std::ptr::null_mut()) == 0 {
+            return Err("Windows would not open the clipboard. Try again.".to_string());
+        }
+        if EmptyClipboard() == 0 {
+            CloseClipboard();
+            return Err("Windows would not clear the clipboard. Try again.".to_string());
+        }
+        let handle = GlobalAlloc(GMEM_MOVEABLE, bytes);
+        if handle.is_null() {
+            CloseClipboard();
+            return Err("Windows ran out of memory for the clipboard.".to_string());
+        }
+        let target = GlobalLock(handle) as *mut u16;
+        if target.is_null() {
+            GlobalFree(handle);
+            CloseClipboard();
+            return Err("Windows would not lock the clipboard memory.".to_string());
+        }
+        std::ptr::copy_nonoverlapping(wide.as_ptr(), target, wide.len());
+        GlobalUnlock(handle);
+        if SetClipboardData(CF_UNICODETEXT as u32, handle).is_null() {
+            GlobalFree(handle);
+            CloseClipboard();
+            return Err("Windows would not put the summary on the clipboard.".to_string());
+        }
+        // The clipboard owns the memory now; do not free it here.
+        CloseClipboard();
     }
     Ok(())
 }
