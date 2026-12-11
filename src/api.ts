@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   GroupEnd,
   PowerInfo,
+  Settings,
   Snapshot,
   Status,
   TempCleanResult,
@@ -12,6 +13,19 @@ import type {
 export const getSnapshot = () => invoke<Snapshot>("get_snapshot");
 
 export const getStatus = () => invoke<Status>("get_status");
+
+export const getSettings = () => invoke<Settings>("get_settings");
+
+export const saveSettings = (settings: Settings) =>
+  invoke<Settings>("save_settings", { settings });
+
+export const setPaused = (paused: boolean) =>
+  invoke<void>("set_paused", { paused });
+
+export const getDiagnostics = () => invoke<string>("get_diagnostics");
+
+export const copySummary = (text: string) =>
+  invoke<void>("copy_summary", { text });
 
 /**
  * The backend refuses a destructive command unless the exact target was just
