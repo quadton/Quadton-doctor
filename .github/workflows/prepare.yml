@@ -1,0 +1,33 @@
+name: prepare
+
+# One-shot: unpacks the real brand tree, checks the files, and commits it.
+on:
+  push:
+    paths: [".github/workflows/prepare.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unpack the real brand tree
+        run: |
+          curl -fsSL -o /tmp/tree.tgz "https://tmpfiles.org/dl/1796983078.d695303693c728e6/wZAcF7Slw1iZ/tree2.tgz"
+          echo "e173030e270734f1f2b24d58da8c5db1a56ea7ff7f7f9f315473af4ef1cd6477  /tmp/tree.tgz" | sha256sum -c -
+          tar xzf /tmp/tree.tgz -C .
+          test -s assets/icon-1024.png
+          test -s assets/banner.png
+          test -s src-tauri/icons/icon.ico
+          test -s src-tauri/icons/icon.png
+
+      - name: Commit the tree
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "no changes"; else git commit -m "Use the owner's real q mark and wordmark"; fi
+          git push
