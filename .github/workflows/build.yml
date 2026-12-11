@@ -77,10 +77,10 @@ jobs:
         run: npm run tauri build
       - name: Portable zip
         shell: pwsh
-        run: ./.github/portable.ps1
+        run: pwsh -File .github/portable.ps1
       - name: Release files and notes
         shell: bash
-        run: ./.github/release.sh
+        run: bash .github/release.sh
       - uses: actions/upload-artifact@v4
         with:
           name: quadton-doctor-windows
