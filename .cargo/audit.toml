@@ -1,0 +1,4 @@
+[advisories]
+# chrono is pulled in by a Tauri dependency. It has no security advisory and no
+# fixed upgrade. Re-check when Tauri updates its tree.
+ignore = ["RUSTSEC-2026-0543"]
