@@ -1,7 +1,9 @@
 //! Commands the UI can call. Nothing here runs on its own.
 
+use std::sync::atomic::Ordering;
 use std::sync::{Mutex, MutexGuard};
 
+use quadton_core::settings::Settings;
 use quadton_core::{PowerInfo, Snapshot, Status, TempCleanResult, TempScan};
 use tauri::State;
 
@@ -16,8 +18,55 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 #[tauri::command]
-pub fn get_snapshot(state: State<'_, AppState>) -> Snapshot {
-    lock(&state.collector).snapshot()
+pub fn get_snapshot(app: tauri::AppHandle, state: State<'_, AppState>) -> Snapshot {
+    let paused = state.is_paused();
+    let cached = lock(&state.last_snapshot).clone();
+    let mut snapshot = match cached {
+        Some(snapshot) if paused => snapshot,
+        _ => {
+            let next = lock(&state.collector).snapshot();
+            *lock(&state.last_snapshot) = Some(next.clone());
+            next
+        }
+    };
+    snapshot.paused = paused;
+    crate::tray::update_tooltip(&app, &snapshot);
+    snapshot
+}
+
+#[tauri::command]
+pub fn get_settings(state: State<'_, AppState>) -> Settings {
+    lock(&state.settings).clone()
+}
+
+#[tauri::command]
+pub fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<Settings, String> {
+    let settings = settings.sanitized();
+    crate::settings::save(&settings)?;
+    state.paused.store(settings.paused, Ordering::Relaxed);
+    *lock(&state.settings) = settings.clone();
+    Ok(settings)
+}
+
+#[tauri::command]
+pub fn set_paused(state: State<'_, AppState>, paused: bool) -> Result<(), String> {
+    state.paused.store(paused, Ordering::Relaxed);
+    let mut settings = lock(&state.settings);
+    settings.paused = paused;
+    crate::settings::save(&settings)
+}
+
+#[tauri::command]
+pub fn get_diagnostics() -> String {
+    crate::diag::report()
+}
+
+#[tauri::command]
+pub fn copy_summary(text: String) -> Result<(), String> {
+    if text.len() > 4000 {
+        return Err("That summary is too long to copy.".to_string());
+    }
+    winapi::copy_text(&text)
 }
 
 #[tauri::command]
