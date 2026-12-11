@@ -20,7 +20,7 @@ tauri = { version = "2", features = ["tray-icon", "image-png"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 quadton-core = { path = "core" }
-sysinfo = "=0.33.1"
+sysinfo = "=0.40.5"
 # Only the PNG encoder is used, for the small exe icons in the process list.
 image = { version = "0.25", default-features = false, features = ["png"] }
 
