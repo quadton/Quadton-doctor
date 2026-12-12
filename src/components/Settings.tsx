@@ -218,7 +218,7 @@ export default function SettingsPanel({ settings, snapshot, onChange, onNotice }
           <img className="about-banner" src="/banner.png" alt="q quadton" />
         </span>
         <p className="about-text">
-          Quadton Doctor 0.3.0. A calm system doctor for Windows. It reads this PC and sends
+          Quadton Doctor 0.4.0. A calm system doctor for Windows. It reads this PC and sends
           nothing about it anywhere.
         </p>
         <p className="settings-note">

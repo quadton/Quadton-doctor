@@ -1,0 +1,45 @@
+name: locks
+
+# Refreshes the version recorded in Cargo.lock and package-lock.json after a
+# version bump, and commits the result. Run by hand, or by editing this file.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/locks.yml
+
+permissions:
+  contents: write
+
+jobs:
+  locks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Refresh the lock files
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          cargo update --manifest-path src-tauri/Cargo.toml -p quadton-doctor
+          npm install --package-lock-only --no-audit --no-fund
+          echo "tauri.conf.json $version"
+          grep -A1 'name = "quadton-doctor"' src-tauri/Cargo.lock | head -2
+          node -p "require('./package-lock.json').version"
+      - name: Commit
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src-tauri/Cargo.lock package-lock.json
+          if git diff --cached --quiet; then
+            echo "The lock files already match."
+          else
+            git commit -m "[locks] Record the new version in the lock files"
+            git push
+          fi
