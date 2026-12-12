@@ -4,8 +4,9 @@ import * as api from "../api";
 import { bytes, decimal, errorText, rate } from "../format";
 import type { AppDetails, ProcInfo, Settings, Snapshot } from "../types";
 
-type SortKey = "cpu" | "memory" | "name" | "disk";
+type SortKey = "name" | "cpu" | "memory" | "disk" | "network" | "status";
 type Direction = "asc" | "desc";
+type Tab = "apps" | "background" | "all";
 
 interface Props {
   snapshot: Snapshot;
@@ -25,24 +26,14 @@ interface Group {
   cpu: number;
   memory: number;
   disk: number;
+  network: number;
   names: string[];
   processes: ProcInfo[];
 }
 
-interface Menu {
-  x: number;
-  y: number;
-  process: ProcInfo;
-}
+const ROW_HEIGHT = 44;
+const OVERSCAN = 8;
 
-const COLUMNS: { key: SortKey; label: string; numeric: boolean }[] = [
-  { key: "name", label: "Process", numeric: false },
-  { key: "cpu", label: "CPU", numeric: true },
-  { key: "memory", label: "Memory", numeric: true },
-  { key: "disk", label: "Disk", numeric: true },
-];
-
-/** Windows' own machinery. Hidden only when the owner asks for it. */
 const WINDOWS_PROCESSES = new Set([
   "system",
   "registry",
@@ -75,18 +66,21 @@ const WINDOWS_PROCESSES = new Set([
 const DETAIL_CACHE = new Map<string, AppDetails>();
 
 function cpuText(value: number): string {
-  if (value >= 10) {
-    return `${Math.round(value)}%`;
-  }
-  return `${decimal(value)}%`;
-}
-
-function appMemoryLabel(count: number): string {
-  return `${count} ${count === 1 ? "process" : "processes"}`;
+  return value >= 10 ? `${Math.round(value)}%` : `${decimal(value)}%`;
 }
 
 function keyOf(process: ProcInfo): string {
   return process.group_key || process.app;
+}
+
+function statusOf(process: ProcInfo): { label: string; tone: string } {
+  if (process.responding === false) {
+    return { label: "Not responding", tone: "hung" };
+  }
+  if (process.background) {
+    return { label: "Background", tone: "" };
+  }
+  return { label: "Running", tone: "good" };
 }
 
 function summary(process: ProcInfo): string {
@@ -107,18 +101,25 @@ export default function Processes({
   onEndApp,
   onNotice,
 }: Props) {
+  const [tab, setTab] = useState<Tab>("apps");
   const [query, setQuery] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("cpu");
   const [direction, setDirection] = useState<Direction>("desc");
-  const [menu, setMenu] = useState<Menu | null>(null);
-  const [details, setDetails] = useState<Record<string, AppDetails>>(() => {
-    return Object.fromEntries(DETAIL_CACHE.entries());
-  });
   const [selected, setSelected] = useState<number | null>(null);
   const [openGroups, setOpenGroups] = useState<string[]>([]);
+  const [menu, setMenu] = useState<{ x: number; y: number; process: ProcInfo } | null>(
+    null,
+  );
+  const [details, setDetails] = useState<Record<string, AppDetails>>(() =>
+    Object.fromEntries(DETAIL_CACHE.entries()),
+  );
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewport, setViewport] = useState(520);
   const searchRef = useRef<HTMLInputElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
 
   const search = query.trim().toLowerCase();
+  const grouped = settings.group_by_app;
 
   useEffect(() => {
     if (focusSignal > 0) {
@@ -127,7 +128,6 @@ export default function Processes({
     }
   }, [focusSignal]);
 
-  // Escape closes the right-click menu; a click anywhere closes it too.
   useEffect(() => {
     if (!menu) {
       return;
@@ -146,17 +146,38 @@ export default function Processes({
     };
   }, [menu]);
 
-  const apps = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const process of snapshot.processes) {
-      map.set(process.app, process.app_label);
+  // Keep the viewport size in step with the window.
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (!element) {
+      return;
     }
-    return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+    const measure = () => setViewport(element.clientHeight || 520);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  const counts = useMemo(() => {
+    let apps = 0;
+    let background = 0;
+    for (const process of snapshot.processes) {
+      if (process.background) {
+        background += 1;
+      } else {
+        apps += 1;
+      }
+    }
+    return { apps, background, all: snapshot.processes.length };
   }, [snapshot.processes]);
 
   const rows = useMemo(() => {
     const filtered = snapshot.processes.filter((process) => {
-      if (settings.only_apps && process.background) {
+      if (tab === "apps" && process.background) {
+        return false;
+      }
+      if (tab === "background" && !process.background) {
         return false;
       }
       if (settings.hide_windows && WINDOWS_PROCESSES.has(process.name.toLowerCase())) {
@@ -183,12 +204,17 @@ export default function Processes({
             ? a.cpu - b.cpu
             : sortKey === "memory"
               ? a.memory - b.memory
-              : a.disk_read_per_sec + a.disk_write_per_sec - (b.disk_read_per_sec + b.disk_write_per_sec);
+              : sortKey === "network"
+                ? a.connections - b.connections
+                : sortKey === "status"
+                  ? Number(a.responding === false) - Number(b.responding === false)
+                  : a.disk_read_per_sec +
+                    a.disk_write_per_sec -
+                    (b.disk_read_per_sec + b.disk_write_per_sec);
       return order * sign;
     });
-  }, [snapshot.processes, search, sortKey, direction, settings]);
+  }, [snapshot.processes, tab, search, sortKey, direction, settings]);
 
-  // Group by the exe path, so two installs of one name stay two rows.
   const groups = useMemo(() => {
     const map = new Map<string, Group>();
     for (const process of rows) {
@@ -201,6 +227,7 @@ export default function Processes({
         cpu: 0,
         memory: 0,
         disk: 0,
+        network: 0,
         names: [],
         processes: [],
       };
@@ -208,6 +235,7 @@ export default function Processes({
       group.cpu += process.cpu;
       group.memory += process.memory;
       group.disk += process.disk_read_per_sec + process.disk_write_per_sec;
+      group.network += process.connections;
       group.names.push(process.name);
       group.processes.push(process);
       map.set(key, group);
@@ -221,12 +249,14 @@ export default function Processes({
             ? a.cpu - b.cpu
             : sortKey === "memory"
               ? a.memory - b.memory
-              : a.disk - b.disk;
+              : sortKey === "network"
+                ? a.network - b.network
+                : a.disk - b.disk;
       return order * sign || b.memory - a.memory;
     });
   }, [rows, sortKey, direction]);
 
-  // Ask for the icons and publishers of the apps on screen, once each.
+  // Icons for the paths on screen: one call per new set of paths.
   const exeKey = useMemo(() => {
     const seen = new Set<string>();
     const paths: string[] = [];
@@ -274,15 +304,17 @@ export default function Processes({
     };
   }, [exeKey]);
 
-  // A selected process that was ended has no panel left to show.
   useEffect(() => {
     if (selected !== null && !snapshot.processes.some((process) => process.pid === selected)) {
       setSelected(null);
     }
   }, [snapshot.processes, selected]);
 
-  const infoFor = (process: ProcInfo): AppDetails | undefined =>
-    process.exe ? details[process.exe.toLowerCase()] : undefined;
+  const infoFor = useCallback(
+    (process: ProcInfo) =>
+      process.exe ? details[process.exe.toLowerCase()] : undefined,
+    [details],
+  );
 
   const sort = (key: SortKey) => {
     if (key === sortKey) {
@@ -293,13 +325,11 @@ export default function Processes({
     }
   };
 
-  const toggleGroup = (key: string) => {
-    setOpenGroups((previous) =>
-      previous.includes(key)
-        ? previous.filter((entry) => entry !== key)
-        : [...previous, key],
-    );
-  };
+  const selectRow = useCallback((pid: number) => setSelected(pid), []);
+  const openMenu = useCallback(
+    (x: number, y: number, process: ProcInfo) => setMenu({ x, y, process }),
+    [],
+  );
 
   const copy = async (process: ProcInfo) => {
     setMenu(null);
@@ -316,37 +346,56 @@ export default function Processes({
       ? null
       : snapshot.processes.find((process) => process.pid === selected) ?? null;
 
-  // Stable handlers: a row that did not change keeps its last render.
-  const selectRow = useCallback((pid: number) => setSelected(pid), []);
-  const openMenu = useCallback(
-    (x: number, y: number, process: ProcInfo) => setMenu({ x, y, process }),
-    [],
-  );
+  // Virtual window: only the rows near the viewport exist in the page.
+  const total = rows.length;
+  const start = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
+  const visible = Math.ceil(viewport / ROW_HEIGHT) + OVERSCAN * 2;
+  const end = Math.min(total, start + visible);
+  const windowed = grouped ? [] : rows.slice(start, end);
 
-  const header = (label: string, key: SortKey, numeric: boolean) => (
-    <th
-      key={key}
-      className={numeric ? "num" : ""}
-      aria-sort={
-        sortKey === key ? (direction === "asc" ? "ascending" : "descending") : "none"
-      }
+  const header = (label: string, key: SortKey) => (
+    <button
+      type="button"
+      className={`${sortKey === key ? "active" : ""} ${key === "name" ? "" : "num"}`}
+      onClick={() => sort(key)}
     >
-      <button
-        type="button"
-        className={`sort${sortKey === key ? " active" : ""}`}
-        onClick={() => sort(key)}
-      >
-        {label}
-        {sortKey === key && (
-          <span aria-hidden="true">{direction === "asc" ? " ↑" : " ↓"}</span>
-        )}
-      </button>
-    </th>
+      {label}
+      {sortKey === key && <span aria-hidden="true">{direction === "asc" ? "↑" : "↓"}</span>}
+    </button>
   );
 
   return (
-    <div className="processes">
-      <div className="toolbar">
+    <>
+      <div className="proc-toolbar">
+        <div className="segmented" role="tablist" aria-label="Which processes">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "apps"}
+            className={tab === "apps" ? "active" : ""}
+            onClick={() => setTab("apps")}
+          >
+            Apps · {counts.apps}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "background"}
+            className={tab === "background" ? "active" : ""}
+            onClick={() => setTab("background")}
+          >
+            Background · {counts.background}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "all"}
+            className={tab === "all" ? "active" : ""}
+            onClick={() => setTab("all")}
+          >
+            All · {counts.all}
+          </button>
+        </div>
         <input
           ref={searchRef}
           className="search"
@@ -359,10 +408,10 @@ export default function Processes({
         <label className="toggle">
           <input
             type="checkbox"
-            checked={settings.only_apps}
-            onChange={(event) => onSettingsChange({ only_apps: event.target.checked })}
+            checked={grouped}
+            onChange={(event) => onSettingsChange({ group_by_app: event.target.checked })}
           />
-          Only apps
+          Group by app
         </label>
         <label className="toggle">
           <input
@@ -370,221 +419,203 @@ export default function Processes({
             checked={settings.hide_windows}
             onChange={(event) => onSettingsChange({ hide_windows: event.target.checked })}
           />
-          Hide Windows processes
+          Hide Windows
         </label>
-        <label className="toggle">
-          App
-          <select
-            className="select"
-            value={settings.app_filter ?? ""}
-            onChange={(event) =>
-              onSettingsChange({ app_filter: event.target.value || null })
-            }
-            aria-label="Filter by app"
-          >
-            <option value="">All apps</option>
-            {apps.map(([app, label]) => (
-              <option key={app} value={app}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="toggle">
-          <input
-            type="checkbox"
-            checked={settings.group_by_app}
-            onChange={(event) =>
-              onSettingsChange({ group_by_app: event.target.checked })
-            }
-          />
-          Group by app
-        </label>
-        <span className="toolbar-count">
-          {rows.length} of {snapshot.processes.length} processes
-        </span>
       </div>
 
-      {settings.group_by_app ? (
-        <table className="table">
-          <thead>
-            <tr>
-              {header("App", "name", false)}
-              <th className="num">Processes</th>
-              {header("CPU", "cpu", true)}
-              {header("Memory", "memory", true)}
-              {header("Disk", "disk", true)}
-              <th className="w-action" aria-label="Action" />
-            </tr>
-          </thead>
-          <tbody>
-            {groups.map((group) => {
-              const open = openGroups.includes(group.key);
-              const detailsForGroup = group.exe ? details[group.exe.toLowerCase()] : undefined;
-              return (
-                <Fragment key={group.key}>
-                  <tr className={`group-row${open ? " open" : ""}`}>
-                    <td>
-                      <div className="proc-cell">
-                        <button
-                          type="button"
-                          className="group-toggle"
-                          aria-expanded={open}
-                          onClick={() => toggleGroup(group.key)}
-                        >
-                          <span aria-hidden="true">{open ? "▾" : "▸"}</span>
-                          <AppIcon details={detailsForGroup} />
-                          <span className="proc-name">
-                            {group.label} · {appMemoryLabel(group.count)}
-                          </span>
-                        </button>
-                      </div>
-                      <span className="proc-app">{group.exe ?? group.key}</span>
-                    </td>
-                    <td className="num">{group.count}</td>
-                    <td className="num">{cpuText(group.cpu)}</td>
-                    <td className="num">{bytes(group.memory)}</td>
-                    <td className="num">{rate(group.disk)}</td>
-                    <td className="w-action">
-                      <button
-                        type="button"
-                        className="button danger small"
-                        onClick={() => onEndApp(group.key, group.label, group.names)}
+      <div className="proc-split">
+        <div className="list-pane">
+          <div className="head-row" role="row">
+            {header("Process", "name")}
+            {header("CPU", "cpu")}
+            {header("Memory", "memory")}
+            {header("Disk", "disk")}
+            {header("Network", "network")}
+            {header("Status", "status")}
+          </div>
+
+          <div
+            className="list-scroll"
+            ref={scrollRef}
+            onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
+          >
+            {grouped ? (
+              <div style={{ padding: "6px 0 12px" }}>
+                {groups.map((group) => {
+                  const open = openGroups.includes(group.key);
+                  const groupInfo = group.exe ? details[group.exe.toLowerCase()] : undefined;
+                  return (
+                    <Fragment key={group.key}>
+                      <div
+                        className="body-row"
+                        style={{ position: "static", height: 52, cursor: "pointer" }}
+                        onClick={() =>
+                          setOpenGroups((previous) =>
+                            previous.includes(group.key)
+                              ? previous.filter((entry) => entry !== group.key)
+                              : [...previous, group.key],
+                          )
+                        }
                       >
-                        End app
-                      </button>
-                    </td>
-                  </tr>
-                  {open &&
-                    group.processes.map((process) => (
-                      <tr key={`${group.key}-${process.pid}`} className="group-member">
-                        <td colSpan={2}>
-                          <div className="proc-cell member">
-                            <AppIcon details={infoFor(process)} />
-                            <div>
-                              <span className="proc-name">{process.name}</span>
-                              <span className="proc-app">
-                                PID {process.pid}
-                                {process.background ? " · background" : ""}
-                              </span>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="num">{cpuText(process.cpu)}</td>
-                        <td className="num">{bytes(process.memory)}</td>
-                        <td className="num">
-                          {rate(process.disk_read_per_sec + process.disk_write_per_sec)}
-                        </td>
-                        <td className="w-action">
+                        <div className="proc-name-cell">
+                          <span aria-hidden="true">{open ? "▾" : "▸"}</span>
+                          <AppIcon details={groupInfo} />
+                          <span className="names">
+                            <b>
+                              {group.label} · {group.count}{" "}
+                              {group.count === 1 ? "process" : "processes"}
+                            </b>
+                            <span>{group.exe ?? group.key}</span>
+                          </span>
+                        </div>
+                        <span className="num">{cpuText(group.cpu)}</span>
+                        <span className="num">{bytes(group.memory)}</span>
+                        <span className="num">{rate(group.disk)}</span>
+                        <span className="num">{group.network || "—"}</span>
+                        <span className="num">
                           <button
                             type="button"
-                            className="button ghost small"
-                            onClick={() =>
-                              onEndProcess(process.pid, process.name, process.app_label)
-                            }
+                            className="button danger small"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              onEndApp(group.key, group.label, group.names);
+                            }}
                           >
-                            End task
+                            End app
                           </button>
-                        </td>
-                      </tr>
-                    ))}
-                </Fragment>
-              );
-            })}
-          </tbody>
-        </table>
-      ) : (
-        <table className="table">
-          <thead>
-            <tr>
-              {COLUMNS.map((column) => header(column.label, column.key, column.numeric))}
-              <th className="num">PID</th>
-              <th className="num">Disk read / write</th>
-              <th className="w-action" aria-label="Action" />
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((process) => (
-              <Row
-                key={process.pid}
-                process={process}
-                details={infoFor(process)}
-                selected={process.pid === selected}
-                onSelect={selectRow}
-                onEndProcess={onEndProcess}
-                onMenu={openMenu}
-              />
-            ))}
-          </tbody>
-        </table>
-      )}
-
-      {rows.length === 0 && (
-        <p className="empty-inline">No process matches the search and filters.</p>
-      )}
-
-      {selectedProcess && (
-        <section className="panel process-details">
-          <div className="panel-head">
-            <h2>App details</h2>
-            <button
-              type="button"
-              className="link"
-              onClick={() => setSelected(null)}
-            >
-              Close
-            </button>
+                        </span>
+                      </div>
+                      {open &&
+                        group.processes.map((process) => (
+                          <div
+                            className="body-row"
+                            key={`${group.key}-${process.pid}`}
+                            style={{ position: "static", height: 40, paddingLeft: 46 }}
+                            onClick={() => setSelected(process.pid)}
+                          >
+                            <div className="proc-name-cell">
+                              <span className="names">
+                                <b>{process.name}</b>
+                                <span>
+                                  PID {process.pid}
+                                  {process.background ? " · background" : ""}
+                                </span>
+                              </span>
+                            </div>
+                            <span className="num">{cpuText(process.cpu)}</span>
+                            <span className="num">{bytes(process.memory)}</span>
+                            <span className="num">
+                              {rate(process.disk_read_per_sec + process.disk_write_per_sec)}
+                            </span>
+                            <span className="num">{process.connections || "—"}</span>
+                            <span className="num">
+                              <StatusPill process={process} />
+                            </span>
+                          </div>
+                        ))}
+                    </Fragment>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="list-spacer" style={{ height: total * ROW_HEIGHT }}>
+                {windowed.map((process, index) => (
+                  <Row
+                    key={process.pid}
+                    process={process}
+                    details={infoFor(process)}
+                    selected={process.pid === selected}
+                    top={(start + index) * ROW_HEIGHT}
+                    onSelect={selectRow}
+                    onMenu={openMenu}
+                  />
+                ))}
+              </div>
+            )}
+            {rows.length === 0 && (
+              <p className="empty-state">No process matches the search and filters.</p>
+            )}
           </div>
-          <dl className="detail-grid">
-            <div>
+        </div>
+
+        {selectedProcess && (
+          <aside className="drawer" aria-label="App details">
+            <div className="drawer-head">
+              <div>
+                <h2>{selectedProcess.app_label}</h2>
+                <p className="sub">{selectedProcess.exe ?? "Path not available"}</p>
+              </div>
+              <button type="button" className="link" onClick={() => setSelected(null)}>
+                Close
+              </button>
+            </div>
+            <dl className="facts-list">
               <dt>Process</dt>
               <dd>{selectedProcess.name}</dd>
-            </div>
-            <div>
-              <dt>App</dt>
-              <dd>{selectedProcess.app_label}</dd>
-            </div>
-            <div>
               <dt>Publisher</dt>
               <dd>{detailText(infoFor(selectedProcess)?.publisher)}</dd>
-            </div>
-            <div>
               <dt>PID</dt>
               <dd>{selectedProcess.pid}</dd>
-            </div>
-            <div>
+              <dt>Status</dt>
+              <dd>{statusOf(selectedProcess).label}</dd>
               <dt>CPU</dt>
               <dd>{cpuText(selectedProcess.cpu)}</dd>
-            </div>
-            <div>
               <dt>Memory</dt>
               <dd>{bytes(selectedProcess.memory)}</dd>
-            </div>
-            <div>
-              <dt>Open connections</dt>
+              <dt>Disk read</dt>
+              <dd>{rate(selectedProcess.disk_read_per_sec)}</dd>
+              <dt>Disk write</dt>
+              <dd>{rate(selectedProcess.disk_write_per_sec)}</dd>
+              <dt>Connections</dt>
               <dd>{selectedProcess.connections}</dd>
+              <dt>Window</dt>
+              <dd>{selectedProcess.background ? "No, it runs in the background" : "Yes"}</dd>
+            </dl>
+            <div className="drawer-actions">
+              <button
+                type="button"
+                className="button danger small"
+                onClick={() =>
+                  onEndProcess(
+                    selectedProcess.pid,
+                    selectedProcess.name,
+                    selectedProcess.app_label,
+                  )
+                }
+              >
+                End task
+              </button>
+              <button
+                type="button"
+                className="button ghost small"
+                onClick={() =>
+                  onEndApp(
+                    selectedProcess.app,
+                    selectedProcess.app_label,
+                    snapshot.processes
+                      .filter((process) => process.app === selectedProcess.app)
+                      .map((process) => process.name),
+                  )
+                }
+              >
+                End all of {selectedProcess.app_label}
+              </button>
+              <button
+                type="button"
+                className="button ghost small"
+                onClick={() => void copy(selectedProcess)}
+              >
+                Copy summary
+              </button>
             </div>
-            <div>
-              <dt>Running in the background</dt>
-              <dd>{selectedProcess.background ? "Yes" : "No, it has a window"}</dd>
-            </div>
-            <div className="wide">
-              <dt>File</dt>
-              <dd className="path">{selectedProcess.exe ?? "Not available"}</dd>
-            </div>
-          </dl>
-          <p className="card-note">
-            The publisher comes from the file's own version information. A protected
-            process may not share it; that is shown as not available, not as an error.
-          </p>
-        </section>
-      )}
-
-      <p className="hint">
-        Right-click a process to copy a clean summary. Ending a task closes that running
-        program. Windows protects some processes; if it refuses, Quadton Doctor shows the real
-        reason and offers to restart with administrator rights.
-      </p>
+            <p className="drawer-note">
+              The publisher comes from the file's own version information. Command line,
+              user, parent process and start time are not read in this version, so they
+              are not shown here rather than guessed.
+            </p>
+          </aside>
+        )}
+      </div>
 
       {menu && (
         <div
@@ -598,7 +629,7 @@ export default function Processes({
           </button>
         </div>
       )}
-    </div>
+    </>
   );
 }
 
@@ -606,7 +637,6 @@ function detailText(value: string | null | undefined): string {
   return value && value.trim().length > 0 ? value : "Not available";
 }
 
-/** The exe icon, or a calm grey placeholder when the file cannot be read. */
 function AppIcon({ details }: { details?: AppDetails }) {
   if (details?.icon) {
     return <img className="app-icon" src={details.icon} alt="" />;
@@ -614,24 +644,28 @@ function AppIcon({ details }: { details?: AppDetails }) {
   return <span className="app-icon placeholder" aria-hidden="true" />;
 }
 
+function StatusPill({ process }: { process: ProcInfo }) {
+  const status = statusOf(process);
+  return <span className={`state ${status.tone}`}>{status.label}</span>;
+}
+
 interface RowProps {
   process: ProcInfo;
   details?: AppDetails;
   selected: boolean;
+  top: number;
   onSelect: (pid: number) => void;
-  onEndProcess: Props["onEndProcess"];
   onMenu: (x: number, y: number, process: ProcInfo) => void;
 }
 
-/** Only the fields this row prints decide whether it has to render again. */
 function sameRow(a: RowProps, b: RowProps): boolean {
   const left = a.process;
   const right = b.process;
   return (
     a.selected === b.selected &&
+    a.top === b.top &&
     a.details === b.details &&
     a.onSelect === b.onSelect &&
-    a.onEndProcess === b.onEndProcess &&
     a.onMenu === b.onMenu &&
     left.pid === right.pid &&
     left.name === right.name &&
@@ -639,6 +673,8 @@ function sameRow(a: RowProps, b: RowProps): boolean {
     left.cpu === right.cpu &&
     left.memory === right.memory &&
     left.background === right.background &&
+    left.responding === right.responding &&
+    left.connections === right.connections &&
     left.disk_read_per_sec === right.disk_read_per_sec &&
     left.disk_write_per_sec === right.disk_write_per_sec
   );
@@ -648,47 +684,37 @@ const Row = memo(function Row({
   process,
   details,
   selected,
+  top,
   onSelect,
-  onEndProcess,
   onMenu,
 }: RowProps) {
   return (
-    <tr
+    <div
+      className={`body-row${selected ? " selected" : ""}`}
+      style={{ top }}
+      role="row"
       onContextMenu={(event) => {
         event.preventDefault();
         onMenu(event.clientX, event.clientY, process);
       }}
       onClick={() => onSelect(process.pid)}
-      className={selected ? "selected" : ""}
     >
-      <td>
-        <div className="proc-cell">
-          <AppIcon details={details} />
-          <div>
-            <span className="proc-name">{process.name}</span>
-            <span className="proc-app">
-              {process.app_label}
-              {process.background ? " · background" : ""}
-            </span>
-          </div>
-        </div>
-      </td>
-      <td className="num">{cpuText(process.cpu)}</td>
-      <td className="num">{bytes(process.memory)}</td>
-      <td className="num">{rate(process.disk_read_per_sec + process.disk_write_per_sec)}</td>
-      <td className="num">{process.pid}</td>
-      <td className="num">
-        {rate(process.disk_read_per_sec)} / {rate(process.disk_write_per_sec)}
-      </td>
-      <td className="w-action">
-        <button
-          type="button"
-          className="button ghost small"
-          onClick={() => onEndProcess(process.pid, process.name, process.app_label)}
-        >
-          End task
-        </button>
-      </td>
-    </tr>
+      <div className="proc-name-cell">
+        <AppIcon details={details} />
+        <span className="names">
+          <b>{process.name}</b>
+          <span>{process.app_label}</span>
+        </span>
+      </div>
+      <span className="num">{cpuText(process.cpu)}</span>
+      <span className="num">{bytes(process.memory)}</span>
+      <span className="num">
+        {rate(process.disk_read_per_sec + process.disk_write_per_sec)}
+      </span>
+      <span className="num">{process.connections || "—"}</span>
+      <span className="num">
+        <StatusPill process={process} />
+      </span>
+    </div>
   );
 }, sameRow);
