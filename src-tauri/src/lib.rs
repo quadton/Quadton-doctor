@@ -10,6 +10,7 @@ mod state;
 mod tray;
 mod update;
 mod winapi;
+mod winapi_extra;
 
 use tauri::{Manager, Url, WebviewUrl, WebviewWindowBuilder};
 

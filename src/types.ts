@@ -20,6 +20,11 @@ export interface MemoryStats {
   available: number;
   swap_used: number;
   swap_total: number;
+  /** Standby and cache pages, as Task Manager's "Cached". */
+  cached: number | null;
+  /** Committed memory, page file included. */
+  committed: number | null;
+  commit_limit: number | null;
 }
 
 export interface DiskInfo {
@@ -69,6 +74,8 @@ export interface ProcInfo {
   disk_write_per_sec: number;
   background: boolean;
   connections: number;
+  /** false when Windows calls the window hung; null when it has no window. */
+  responding: boolean | null;
 }
 
 export interface SustainedCpu {
@@ -165,6 +172,16 @@ export interface Snapshot {
   self_cost: SelfCost;
   paused: boolean;
   why: WhyAnswer;
+  /** Busy time of the fixed drives, as a percent. null when not reported. */
+  disk_busy: number | null;
+  battery: BatteryStatus | null;
+  temp_free: number | null;
+  smart_warning: string | null;
+}
+
+export interface BatteryStatus {
+  on_battery: boolean;
+  percent: number | null;
 }
 
 export interface FixInfo {
