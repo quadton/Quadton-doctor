@@ -1,0 +1,47 @@
+name: site shots
+
+# Renders the built website in a headless browser and commits the pictures the
+# pages show. Run it by hand after a change to the site, or by editing this file.
+# It never runs on a normal push, so it cannot loop with the main build, and it
+# never deploys anything: deployment is a separate, manual step.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/site-shots.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: site-shots
+  cancel-in-progress: true
+
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm install --no-save --no-package-lock playwright@1.49.1
+      - run: npx playwright install --with-deps chromium
+      - name: Build the site
+        run: npm run build
+        working-directory: website
+      - run: node .github/site-shots.mjs
+      - name: Commit the pictures
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add website/shots
+          if git diff --cached --quiet; then
+            echo "The pictures did not change."
+          else
+            git commit -m "[site-shots] Refresh the website screenshots from the built site"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
