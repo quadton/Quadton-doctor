@@ -34,7 +34,7 @@ const checksums = fs.readFileSync("checksums.txt", "utf8").trim();
 const text = fs
   .readFileSync(template, "utf8")
   .replaceAll("__VERSION__", version)
-  .replaceAll("__CHECKSUMS__", "```\n" + checksums + "\n```")
+  .replaceAll("__CHECKSUMS__", checksums)
   .replaceAll("__FILES__", files.trimEnd());
 fs.writeFileSync("release-notes.md", text);
 NODE

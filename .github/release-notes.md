@@ -26,10 +26,14 @@ This build is **not code signed**, because a real certificate costs money. Smart
 Open PowerShell in the folder you downloaded to and run:
 
 ```powershell
-Get-FileHash ".\Quadton Doctor___VERSION___x64-setup.exe" -Algorithm SHA256
+Get-FileHash ".\Quadton.Doctor___VERSION___x64-setup.exe" -Algorithm SHA256
 ```
 
 Compare the long line it prints with the SHA-256 of that file above. The letters and digits must match; case and spaces do not matter. If they differ, delete the file.
+
+Command Prompt works too, with `certutil -hashfile "Quadton.Doctor___VERSION___x64-setup.exe" SHA256`.
+
+The full list, as written by the build:
 
 ```text
 __CHECKSUMS__
