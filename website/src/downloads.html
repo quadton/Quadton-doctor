@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Downloads — Quadton Doctor {{VERSION}}</title>
+    <meta
+      name="description"
+      content="Download Quadton Doctor {{VERSION}} for Windows 10 and 11. Setup file, MSI package and portable zip, with sizes and SHA-256 hashes."
+    />
+    <link rel="icon" href="assets/icon-1024.png" />
+    <link rel="stylesheet" href="assets/style.css" />
+    <script>
+      try {
+        var saved = localStorage.getItem("qd-theme");
+        var dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+        document.documentElement.dataset.theme =
+          saved === "light" || saved === "dark" ? saved : dark ? "dark" : "light";
+      } catch (error) {}
+    </script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="wrap">
+        <a class="brand" href="index.html">
+          <img src="assets/icon-1024.png" alt="" width="30" height="30" />
+          Quadton Doctor
+        </a>
+        <nav class="nav" aria-label="Main">
+          <a href="features.html">Features</a>
+          <a href="downloads.html" aria-current="page">Downloads</a>
+          <a href="privacy.html">Privacy</a>
+          <a href="terms.html">Terms</a>
+        </nav>
+        <button class="theme-toggle" type="button" data-theme-toggle>
+          <span class="dot" aria-hidden="true"></span>
+          <span data-theme-label>Dark</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <div class="prose">
+        <h1>Download Quadton Doctor {{VERSION}}</h1>
+        <p class="lede">
+          Three files, the same app. The setup file is the safe choice for most people. Take
+          the MSI on a managed PC, or the portable zip for a USB stick.
+        </p>
+        <p class="updated">
+          Released {{UPDATED}}. See it on <a href="{{RELEASE_PAGE}}">GitHub</a>.
+        </p>
+      </div>
+
+      <section aria-label="The three files">
+        <div class="grid-3">
+          <div class="file">
+            <h3>{{F1_TITLE}}</h3>
+            <p class="name">{{F1_NAME}}</p>
+            <p class="size">{{F1_MB}} MB <span class="muted small">({{F1_BYTES}} bytes)</span></p>
+            <div class="code">
+              <code id="sha-1">{{F1_SHA}}</code>
+              <button class="copy" type="button" data-copy="sha-1">Copy hash</button>
+            </div>
+            <p class="small muted">{{F1_NOTE}}</p>
+            <div class="actions">
+              <a class="btn btn-primary" href="{{F1_URL}}" download>Download</a>
+            </div>
+          </div>
+
+          <div class="file">
+            <h3>{{F2_TITLE}}</h3>
+            <p class="name">{{F2_NAME}}</p>
+            <p class="size">{{F2_MB}} MB <span class="muted small">({{F2_BYTES}} bytes)</span></p>
+            <div class="code">
+              <code id="sha-2">{{F2_SHA}}</code>
+              <button class="copy" type="button" data-copy="sha-2">Copy hash</button>
+            </div>
+            <p class="small muted">{{F2_NOTE}}</p>
+            <div class="actions">
+              <a class="btn btn-primary" href="{{F2_URL}}" download>Download</a>
+            </div>
+          </div>
+
+          <div class="file">
+            <h3>{{F3_TITLE}}</h3>
+            <p class="name">{{F3_NAME}}</p>
+            <p class="size">{{F3_MB}} MB <span class="muted small">({{F3_BYTES}} bytes)</span></p>
+            <div class="code">
+              <code id="sha-3">{{F3_SHA}}</code>
+              <button class="copy" type="button" data-copy="sha-3">Copy hash</button>
+            </div>
+            <p class="small muted">{{F3_NOTE}}</p>
+            <div class="actions">
+              <a class="btn btn-primary" href="{{F3_URL}}" download>Download</a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="which">
+        <h2 id="which">Which one should I take?</h2>
+        <div class="grid-3">
+          <div class="card">
+            <h3>Setup file</h3>
+            <p>
+              For most people. It installs Quadton Doctor for your user account, adds a start
+              menu entry and needs no administrator rights.
+            </p>
+          </div>
+          <div class="card">
+            <h3>MSI package</h3>
+            <p>
+              For a PC where software is installed by policy. It is the same app as the setup
+              file, in the format that a management tool expects.
+            </p>
+          </div>
+          <div class="card">
+            <h3>Portable zip</h3>
+            <p>
+              For a USB stick or a PC you do not want to change. Unzip it, run
+              <code>Quadton Doctor.exe</code>, and the settings stay in that folder.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="hash">
+        <h2 id="hash">Check the file before you run it</h2>
+        <p class="lede">
+          A SHA-256 hash is a fingerprint of a file. If your download gives the same hash as
+          the one above, the file arrived exactly as it was built. If it differs, delete the
+          file and download it again.
+        </p>
+
+        <h3>Step 1. Open PowerShell in the folder you downloaded to</h3>
+        <p class="muted">Right-click the folder, choose “Open in Terminal”, or run PowerShell there.</p>
+
+        <h3>Step 2. Run this line</h3>
+        <pre class="code"><code id="gethash">Get-FileHash ".\{{F1_NAME}}" -Algorithm SHA256</code><button class="copy" type="button" data-copy="gethash">Copy</button></pre>
+        <p class="small muted">
+          Use the real file name for the MSI or the zip. Command Prompt works too, with
+          <code>certutil -hashfile "&lt;file name&gt;" SHA256</code>.
+        </p>
+
+        <h3>Step 3. Compare the two lines</h3>
+        <p class="muted">
+          The letters and digits must match the hash for that file above. Case does not
+          matter. A single different letter means the file is not the one we published.
+        </p>
+      </section>
+
+      <section aria-labelledby="warn">
+        <h2 id="warn">Windows will ask you to be sure</h2>
+        <div class="note">
+          <p>
+            Quadton Doctor is not code signed, because a real certificate costs money. Windows
+            SmartScreen may show “Windows protected your PC”. Choose
+            <strong>More info</strong>, check that the app name says
+            <strong>Quadton Doctor</strong> and the publisher says
+            <strong>Unknown publisher</strong>, then choose <strong>Run anyway</strong>.
+          </p>
+          <p>
+            If there is no More info button, or the file name is not the one on this page,
+            delete the file and download it again from here.
+          </p>
+        </div>
+      </section>
+
+      <section aria-labelledby="older">
+        <h2 id="older">Older versions</h2>
+        <p class="muted">
+          Every earlier release stays on <a href="{{RELEASES_PAGE}}">the releases page on GitHub</a>.
+          Each one lists its own file names and hashes.
+        </p>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap footer-grid">
+        <div>
+          <strong>Quadton Doctor {{VERSION}}</strong> — a PC doctor for Windows.<br />
+          Free software under the MIT licence.
+        </div>
+        <nav class="footer-links" aria-label="Footer">
+          <a href="index.html">Home</a>
+          <a href="features.html">Features</a>
+          <a href="privacy.html">Privacy</a>
+          <a href="terms.html">Terms</a>
+          <a href="{{REPO}}">GitHub</a>
+          <a href="{{REPO}}/blob/main/LICENSE">MIT licence</a>
+        </nav>
+      </div>
+    </footer>
+
+    <script src="assets/site.js"></script>
+  </body>
+</html>

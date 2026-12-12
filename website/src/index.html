@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Quadton Doctor — know why your PC is slow</title>
+    <meta
+      name="description"
+      content="Quadton Doctor is a free PC doctor for Windows. It reads the same numbers Task Manager reads, says in plain words why your PC feels slow, and changes nothing without your approval."
+    />
+    <link rel="icon" href="assets/icon-1024.png" />
+    <link rel="stylesheet" href="assets/style.css" />
+    <script>
+      try {
+        var saved = localStorage.getItem("qd-theme");
+        var dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+        document.documentElement.dataset.theme =
+          saved === "light" || saved === "dark" ? saved : dark ? "dark" : "light";
+      } catch (error) {}
+    </script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="wrap">
+        <a class="brand" href="index.html">
+          <img src="assets/icon-1024.png" alt="" width="30" height="30" />
+          Quadton Doctor
+        </a>
+        <nav class="nav" aria-label="Main">
+          <a href="features.html">Features</a>
+          <a href="downloads.html">Downloads</a>
+          <a href="privacy.html">Privacy</a>
+          <a href="terms.html">Terms</a>
+        </nav>
+        <button class="theme-toggle" type="button" data-theme-toggle>
+          <span class="dot" aria-hidden="true"></span>
+          <span data-theme-label>Dark</span>
+        </button>
+      </div>
+    </header>
+
+    <main>
+      <div class="wrap hero">
+        <div class="hero-text">
+          <h1>Know why your PC is slow.</h1>
+          <p class="lede">
+            Quadton Doctor reads the same numbers Task Manager reads, then says in one plain
+            sentence what is causing the slowdown. It changes nothing on your PC unless you
+            approve it.
+          </p>
+          <div class="cta-row">
+            <a class="btn btn-primary" href="{{F1_URL}}" download>
+              Download for Windows — v{{VERSION}}, {{F1_MB}} MB
+            </a>
+            <a class="btn btn-ghost" href="downloads.html">All three files</a>
+          </div>
+          <p class="fine">
+            Windows 10 and 11, 64-bit. Free software under the MIT licence. No account.
+          </p>
+        </div>
+        <div class="hero-banner">
+          <img
+            src="assets/banner.png"
+            alt="The Quadton mark: a yellow q and the word quadton"
+            width="1595"
+            height="434"
+          />
+        </div>
+      </div>
+
+      <section>
+        <div class="wrap">
+          <span class="tag">What it does</span>
+          <h2>Three things, done honestly</h2>
+          <div class="grid-3">
+            <div class="card">
+              <h3>True readings</h3>
+              <p>
+                Processor use for each core and for the whole PC, memory as Windows reports
+                it, disk speed, and how busy the disk is. When Windows has no value for
+                something, the app says “not available on this PC”. It never shows a zero
+                instead.
+              </p>
+            </div>
+            <div class="card">
+              <h3>Plain reasons</h3>
+              <p>
+                One sentence names the process, the account and the numbers behind the
+                slowdown: “Edge is using 26% of your processor, so other apps have to wait.”
+                Eight simple local rules decide what is worth your attention, and each tip
+                shows the reading it came from.
+              </p>
+            </div>
+            <div class="card">
+              <h3>You approve each fix</h3>
+              <p>
+                Every fix waits for your button press and a confirm that names the target.
+                The app takes a reading before, runs the fix, takes a reading after, and
+                tells you what changed: “Freed 1.8 GB on disk. Memory dropped 220 MB.”
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="compared">
+        <div class="wrap">
+          <span class="tag">Compared</span>
+          <h2>Why this instead of Task Manager</h2>
+          <div class="table-scroll">
+            <table class="compare">
+              <thead>
+                <tr>
+                  <th scope="col"></th>
+                  <th scope="col">Task Manager</th>
+                  <th scope="col">Quadton Doctor</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Resource use</td>
+                  <td>A full list of numbers</td>
+                  <td>The same numbers, plus one sentence that says what they mean</td>
+                </tr>
+                <tr>
+                  <td>Reasons</td>
+                  <td>You work out the cause</td>
+                  <td>It says the cause in plain words, with the numbers it used</td>
+                </tr>
+                <tr>
+                  <td>Fixes</td>
+                  <td>You find the setting</td>
+                  <td>A fix button, a confirm dialog, and a before-and-after line</td>
+                </tr>
+                <tr>
+                  <td>Portability</td>
+                  <td>Built into Windows</td>
+                  <td>
+                    One small app, no install needed, settings can live beside the exe
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="shots">
+        <div class="wrap">
+          <span class="tag">Inside the app</span>
+          <h2>A calm window, not a wall of numbers</h2>
+          <div class="shots">
+            <figure class="shot">
+              <img
+                src="shots/overview-light.png"
+                alt="The overview in the light theme, with the answer line and the summary of processor, memory, disk and network"
+                width="1280"
+                height="900"
+                loading="lazy"
+                decoding="async"
+              />
+              <figcaption>The overview, in the light theme.</figcaption>
+            </figure>
+            <figure class="shot">
+              <img
+                src="shots/overview-dark.png"
+                alt="The same overview in the dark theme, with yellow accents"
+                width="1280"
+                height="900"
+                loading="lazy"
+                decoding="async"
+              />
+              <figcaption>The same page in the dark theme.</figcaption>
+            </figure>
+            <figure class="shot">
+              <img
+                src="shots/processes.png"
+                alt="The process list, with processor use, memory, disk use and the app each process belongs to"
+                width="1280"
+                height="900"
+                loading="lazy"
+                decoding="async"
+              />
+              <figcaption>The process list, grouped the way you choose.</figcaption>
+            </figure>
+            <figure class="shot">
+              <img
+                src="shots/details.png"
+                alt="One process in detail: command line, the account that owns it, the parent process, start time and memory figures"
+                width="1280"
+                height="900"
+                loading="lazy"
+                decoding="async"
+              />
+              <figcaption>One process in detail: account, parent, start time, memory.</figcaption>
+            </figure>
+          </div>
+          <p class="fine" style="margin-top: 1rem">
+            <a href="features.html">See all the features</a>
+          </p>
+        </div>
+      </section>
+
+      <section>
+        <div class="wrap grid-2">
+          <div class="card">
+            <h3>It stays on your PC</h3>
+            <p>
+              The app runs on your PC and sends nothing anywhere. There is no account, no
+              telemetry and no analytics. Your settings live in one file. The only network
+              call is an optional daily check for a new version, and you can turn it off in
+              Settings.
+            </p>
+            <p class="fine"><a href="privacy.html">Read the privacy policy</a></p>
+          </div>
+          <div class="note" id="smartscreen">
+            <h3>Windows will warn you the first time</h3>
+            <p>
+              The app is not code signed, because a real certificate costs money. Windows may
+              show “Windows protected your PC”. Choose <strong>More info</strong>, check that
+              the app name says <strong>Quadton Doctor</strong> and the publisher says
+              <strong>Unknown publisher</strong>, then choose <strong>Run anyway</strong>.
+            </p>
+            <p>
+              If there is no More info button, or the file name is not the one on this page,
+              delete the file. Every release lists the SHA-256 of each file, and the
+              <a href="downloads.html">downloads page</a> shows how to check it.
+            </p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap footer-grid">
+        <div>
+          <strong>Quadton Doctor {{VERSION}}</strong> — a PC doctor for Windows.<br />
+          Free software under the MIT licence.
+        </div>
+        <nav class="footer-links" aria-label="Footer">
+          <a href="features.html">Features</a>
+          <a href="downloads.html">Downloads</a>
+          <a href="privacy.html">Privacy</a>
+          <a href="terms.html">Terms</a>
+          <a href="{{REPO}}">GitHub</a>
+          <a href="{{REPO}}/blob/main/LICENSE">MIT licence</a>
+        </nav>
+      </div>
+    </footer>
+
+    <script src="assets/site.js"></script>
+  </body>
+</html>
