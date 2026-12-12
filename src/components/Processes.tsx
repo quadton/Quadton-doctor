@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import * as api from "../api";
 import { bytes, decimal, errorText, rate } from "../format";
@@ -316,6 +316,13 @@ export default function Processes({
       ? null
       : snapshot.processes.find((process) => process.pid === selected) ?? null;
 
+  // Stable handlers: a row that did not change keeps its last render.
+  const selectRow = useCallback((pid: number) => setSelected(pid), []);
+  const openMenu = useCallback(
+    (x: number, y: number, process: ProcInfo) => setMenu({ x, y, process }),
+    [],
+  );
+
   const header = (label: string, key: SortKey, numeric: boolean) => (
     <th
       key={key}
@@ -503,12 +510,9 @@ export default function Processes({
                 process={process}
                 details={infoFor(process)}
                 selected={process.pid === selected}
-                onSelect={() => setSelected(process.pid)}
+                onSelect={selectRow}
                 onEndProcess={onEndProcess}
-                onMenu={(event) => {
-                  event.preventDefault();
-                  setMenu({ x: event.clientX, y: event.clientY, process });
-                }}
+                onMenu={openMenu}
               />
             ))}
           </tbody>
@@ -610,25 +614,51 @@ function AppIcon({ details }: { details?: AppDetails }) {
   return <span className="app-icon placeholder" aria-hidden="true" />;
 }
 
-function Row({
+interface RowProps {
+  process: ProcInfo;
+  details?: AppDetails;
+  selected: boolean;
+  onSelect: (pid: number) => void;
+  onEndProcess: Props["onEndProcess"];
+  onMenu: (x: number, y: number, process: ProcInfo) => void;
+}
+
+/** Only the fields this row prints decide whether it has to render again. */
+function sameRow(a: RowProps, b: RowProps): boolean {
+  const left = a.process;
+  const right = b.process;
+  return (
+    a.selected === b.selected &&
+    a.details === b.details &&
+    a.onSelect === b.onSelect &&
+    a.onEndProcess === b.onEndProcess &&
+    a.onMenu === b.onMenu &&
+    left.pid === right.pid &&
+    left.name === right.name &&
+    left.app_label === right.app_label &&
+    left.cpu === right.cpu &&
+    left.memory === right.memory &&
+    left.background === right.background &&
+    left.disk_read_per_sec === right.disk_read_per_sec &&
+    left.disk_write_per_sec === right.disk_write_per_sec
+  );
+}
+
+const Row = memo(function Row({
   process,
   details,
   selected,
   onSelect,
   onEndProcess,
   onMenu,
-}: {
-  process: ProcInfo;
-  details?: AppDetails;
-  selected: boolean;
-  onSelect: () => void;
-  onEndProcess: Props["onEndProcess"];
-  onMenu: (event: React.MouseEvent<HTMLTableRowElement>) => void;
-}) {
+}: RowProps) {
   return (
     <tr
-      onContextMenu={onMenu}
-      onClick={onSelect}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        onMenu(event.clientX, event.clientY, process);
+      }}
+      onClick={() => onSelect(process.pid)}
       className={selected ? "selected" : ""}
     >
       <td>
@@ -661,4 +691,4 @@ function Row({
       </td>
     </tr>
   );
-}
+}, sameRow);
