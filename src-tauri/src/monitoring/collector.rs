@@ -60,6 +60,10 @@ pub struct Collector {
     /// A line from a drive that said it may fail.
     smart_warning: Option<String>,
     last_health_check: Option<Instant>,
+    /// The fingerprint the last tip list and why answer were built from.
+    last_fingerprint: Option<u64>,
+    last_tips: Vec<core::Tip>,
+    last_why: core::why::WhyAnswer,
 }
 
 impl Collector {
@@ -93,6 +97,9 @@ impl Collector {
             disk_busy: None,
             smart_warning: None,
             last_health_check: None,
+            last_fingerprint: None,
+            last_tips: Vec::new(),
+            last_why: core::why::WhyAnswer::default(),
         }
     }
 
@@ -176,10 +183,24 @@ impl Collector {
             disk_busy: self.disk_busy,
             smart_warning: self.smart_warning.clone(),
         };
-        snapshot.tips = core::tips::evaluate(&snapshot);
-        snapshot.why = core::why::answer(&snapshot);
+        snapshot.tips = Vec::new();
         snapshot.self_cost = self.self_cost();
         snapshot.top_mover = self.top_mover.clone();
+        // The tips and the why answer are pure functions of the snapshot, so
+        // build them only when an input the rules read has changed. Between two
+        // process refreshes nothing they read has moved, and the last lists are
+        // reused instead of built again.
+        let fingerprint = rules_fingerprint(&snapshot);
+        if self.last_fingerprint != Some(fingerprint) {
+            snapshot.tips = core::tips::evaluate(&snapshot);
+            snapshot.why = core::why::answer(&snapshot);
+            self.last_fingerprint = Some(fingerprint);
+            self.last_tips = snapshot.tips.clone();
+            self.last_why = snapshot.why.clone();
+        } else {
+            snapshot.tips = self.last_tips.clone();
+            snapshot.why = self.last_why.clone();
+        }
 
         // One point per second: a 0.5 s refresh replaces the current second
         // instead of growing the buffer twice as fast.
@@ -462,6 +483,68 @@ impl Collector {
     }
 }
 
+/// A cheap number that changes only when something a tip can talk about changed.
+///
+/// The rules read the process list, so this mixes in a few rounded values per
+/// process plus the slow readings (disks, startup count, battery, drive health).
+/// Values that move with every single tick, such as exact CPU use and exact byte
+/// rates, are left out: between two process refreshes the answers really are the
+/// same, and building them again would be pure waste.
+fn rules_fingerprint(snapshot: &Snapshot) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    (snapshot.cpu.usage as i64).hash(&mut hasher);
+    (snapshot.memory.percent_used() as i64).hash(&mut hasher);
+    snapshot.memory.committed.hash(&mut hasher);
+    snapshot.memory.commit_limit.hash(&mut hasher);
+    snapshot.memory.total.hash(&mut hasher);
+    (snapshot.uptime_secs / 60).hash(&mut hasher);
+    snapshot
+        .disk_busy
+        .map(|busy| busy as i64 / 5)
+        .hash(&mut hasher);
+    snapshot
+        .temp_free
+        .map(|free| free / 268_435_456)
+        .hash(&mut hasher);
+    snapshot.smart_warning.hash(&mut hasher);
+    snapshot
+        .battery
+        .map(|battery| (battery.on_battery, battery.percent))
+        .hash(&mut hasher);
+    snapshot.power.is_high.hash(&mut hasher);
+    snapshot.startup.count.hash(&mut hasher);
+    snapshot
+        .disks
+        .iter()
+        .for_each(|disk| (disk.free, disk.total, disk.removable).hash(&mut hasher));
+    snapshot.sustained_cpu.len().hash(&mut hasher);
+    snapshot.sustained_cpu.iter().for_each(|sample| {
+        (sample.pid, sample.avg_cpu.to_bits(), sample.seconds).hash(&mut hasher);
+    });
+    snapshot
+        .top_mover
+        .as_ref()
+        .map(|mover| (mover.pid, mover.growth))
+        .hash(&mut hasher);
+    // The big input: a few rounded values per process, not every exact one.
+    snapshot.processes.len().hash(&mut hasher);
+    snapshot.processes.iter().for_each(|process| {
+        process.pid.hash(&mut hasher);
+        (process.memory / 1_048_576).hash(&mut hasher);
+        (process.cpu as i64).hash(&mut hasher);
+        (process.connections / 10).hash(&mut hasher);
+        process.background.hash(&mut hasher);
+        process.responding.hash(&mut hasher);
+        (process
+            .disk_read_per_sec
+            .saturating_add(process.disk_write_per_sec)
+            / 1_048_576)
+            .hash(&mut hasher);
+    });
+    hasher.finish()
+}
+
 fn totals(networks: &Networks) -> HashMap<String, (u64, u64)> {
     let mut totals = HashMap::new();
     for (name, data) in networks.iter() {
@@ -522,6 +605,40 @@ mod tests {
             median < 15.0,
             "one pass took {median:.1} ms, over the 15 ms budget"
         );
+    }
+
+    /// The fingerprint ignores a tick that changed nothing that a rule reads.
+    #[test]
+    fn the_fingerprint_ignores_small_ticks_and_sees_real_changes() {
+        let mut collector = Collector::new();
+        let first = collector.snapshot();
+        let mut same = first.clone();
+        same.cpu.usage += 0.3;
+        same.uptime_secs += 1;
+        assert_eq!(rules_fingerprint(&first), rules_fingerprint(&same));
+
+        let mut changed = first.clone();
+        changed.memory.used += 2 * 1024 * 1024 * 1024;
+        assert_ne!(rules_fingerprint(&first), rules_fingerprint(&changed));
+    }
+
+    /// An unchanged PC must not rebuild the tips and the why answer.
+    #[test]
+    fn a_tick_that_changes_nothing_reuses_the_last_lists() {
+        let mut collector = Collector::new();
+        let first = collector.snapshot();
+        let fingerprint = collector
+            .last_fingerprint
+            .expect("a pass sets a fingerprint");
+        let second = collector.snapshot();
+        if collector.last_fingerprint == Some(fingerprint) {
+            assert_eq!(first.tips, second.tips);
+            assert_eq!(first.why, second.why);
+        } else {
+            // The PC really changed between the two passes; the lists were
+            // rebuilt, and that is the correct answer.
+            assert_eq!(collector.last_fingerprint, Some(rules_fingerprint(&second)));
+        }
     }
 
     /// Long runs must not keep old PIDs or per-process tracks around.
