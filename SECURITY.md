@@ -38,15 +38,17 @@ Every release lists the SHA-256 of each file. A checksum is a long fingerprint o
 the file. If your download gives the same fingerprint, the file arrived exactly
 as it was built. If it differs, the file is not ours: delete it.
 
-On Windows, open Command Prompt in the folder with the downloaded file and run:
+On Windows, open PowerShell in the folder with the downloaded file and run:
 
-```bat
-certutil -hashfile "Quadton Doctor_0.3.0_x64-setup.exe" SHA256
+```powershell
+Get-FileHash ".\Quadton Doctor_0.3.0_x64-setup.exe" -Algorithm SHA256
 ```
 
 Use the real file name for the `.msi` or the portable `.zip`. Compare the long
 line it prints, character by character, with the value on the release page. Case
 does not matter. Spaces do not matter; the letters and digits do.
+
+Command Prompt works too, with `certutil -hashfile "<file name>" SHA256`.
 
 You can also right-click the file, choose **Properties**, and compare the size in
 bytes with the size on the release page.
@@ -64,12 +66,19 @@ rights and which data sources could be read. It writes no file and sends nothing
 
 ## What the app does on your PC
 
-- **It reads.** CPU, memory, disks, network counters, processes, startup entries
-  and the power plan, all through Windows APIs on this PC.
+- **It reads.** CPU, memory, disks, network counters, processes, services, startup
+  entries and the power plan, all through Windows APIs on this PC.
 - **It changes something only after a button press and a confirm.** Ending a
-  process, clearing temporary files, changing the power plan and restarting
-  Explorer each need an explicit confirmation that names the exact target. The
-  Rust side checks that confirmation again before it acts.
+  process, clearing temporary files, changing the power plan, restarting
+  Explorer, stopping or starting a service, and turning a startup app on or off
+  each need an explicit confirmation that names the exact target. The Rust side
+  checks that confirmation again before it acts.
+- **Services.** Stop, start and restart are offered only where Windows says the
+  service accepts them, and a refusal is reported with the real Windows error
+  text. The app never disables or deletes a service.
+- **Startup apps.** On and off writes only the 12-byte approval record Windows
+  itself writes, under `Explorer\StartupApproved`. The Run value and the
+  shortcut are never edited. An entry Windows keeps no record for is read-only.
 - **Temporary files.** It can delete only files it listed in a scan, inside
   `TEMP`, `TMP` and `%LOCALAPPDATA%\Temp`. It skips links and junctions, skips
   files that are in use or changed, never deletes folders, and refuses a scan
