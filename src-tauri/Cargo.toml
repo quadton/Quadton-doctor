@@ -50,9 +50,11 @@ winreg = "=0.52.0"
 [profile.test]
 opt-level = 2
 
+# Thin LTO and one codegen unit: the whole program is optimised as one unit at
+# build time, so the shipped exe does less work per tick.
 [profile.release]
 codegen-units = 1
-lto = true
-opt-level = "s"
+lto = "thin"
+opt-level = 3
 panic = "abort"
 strip = true

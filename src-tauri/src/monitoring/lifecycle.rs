@@ -7,8 +7,9 @@ use quadton_core::{PowerInfo, StartupStats};
 use crate::monitoring::{power, startup};
 use crate::winapi;
 
-/// Startup apps change rarely; reading the registry every second would be waste.
-const STARTUP_REFRESH: std::time::Duration = std::time::Duration::from_secs(60);
+/// Startup apps change only when the owner changes them, so the registry is read
+/// once and then re-read every five minutes at most.
+const STARTUP_REFRESH: std::time::Duration = std::time::Duration::from_secs(300);
 const POWER_REFRESH: std::time::Duration = std::time::Duration::from_secs(15);
 
 pub struct Lifecycle {
@@ -16,6 +17,8 @@ pub struct Lifecycle {
     last_startup_refresh: Option<std::time::Instant>,
     power: PowerInfo,
     last_power_refresh: Option<std::time::Instant>,
+    /// Administrator rights cannot change while this process runs.
+    admin: bool,
 }
 
 impl Lifecycle {
@@ -25,6 +28,7 @@ impl Lifecycle {
             last_startup_refresh: Some(std::time::Instant::now()),
             power: power::active_plan(),
             last_power_refresh: Some(std::time::Instant::now()),
+            admin: winapi::is_admin(),
         }
     }
 
@@ -58,7 +62,7 @@ impl Lifecycle {
     }
 
     pub fn admin(&self) -> bool {
-        winapi::is_admin()
+        self.admin
     }
 
     pub fn connection_counts(&self) -> HashMap<u32, u32> {
