@@ -180,8 +180,8 @@ call the app makes.
 ## Install
 
 1. Open the [latest release](https://github.com/quadton/Quadton-doctor/releases/latest).
-2. Download the setup file, `Quadton Doctor_<version>_x64-setup.exe`, or the package
-   `Quadton Doctor_<version>_x64_en-US.msi`. Both are the same app.
+2. Download the setup file, `Quadton.Doctor_<version>_x64-setup.exe`, or the package
+   `Quadton.Doctor_<version>_x64_en-US.msi`. Both are the same app.
 3. Check the SHA-256 (see below).
 4. Run the file.
 
@@ -199,7 +199,7 @@ your download gives the same fingerprint, the file arrived exactly as it was bui
 Open PowerShell in the folder you downloaded to and run:
 
 ```powershell
-Get-FileHash ".\Quadton Doctor_0.4.0_x64-setup.exe" -Algorithm SHA256
+Get-FileHash ".\Quadton.Doctor_0.4.0_x64-setup.exe" -Algorithm SHA256
 ```
 
 Use the real file name for the `.msi` or the `.zip`. Compare the long line it prints with
