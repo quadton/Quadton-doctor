@@ -6,10 +6,13 @@ import ConfirmDialog from "./components/ConfirmDialog";
 import Fixes from "./components/Fixes";
 import Overview from "./components/Overview";
 import Processes from "./components/Processes";
+import Services from "./components/Services";
 import SettingsPanel from "./components/Settings";
+import Startup from "./components/Startup";
 import Summary from "./components/Summary";
 import Tips from "./components/Tips";
 import TopBar from "./components/TopBar";
+import Users from "./components/Users";
 import { errorText } from "./format";
 import { buildReport } from "./report";
 import type {
@@ -23,7 +26,15 @@ import type {
   UpdateInfo,
 } from "./types";
 
-export type Tab = "overview" | "processes" | "tips" | "fixes" | "settings";
+export type Tab =
+  | "overview"
+  | "processes"
+  | "users"
+  | "services"
+  | "startup"
+  | "tips"
+  | "fixes"
+  | "settings";
 
 interface ResultMessage {
   ok: boolean;
@@ -41,6 +52,9 @@ export interface AppTotals {
 const TITLES: Record<Tab, string> = {
   overview: "Overview",
   processes: "Processes",
+  users: "Accounts",
+  services: "Services",
+  startup: "Startup",
   tips: "Attention",
   fixes: "Fixes",
   settings: "Settings",
@@ -520,6 +534,9 @@ export default function App() {
             onNotice={(text, ok) => setResult({ ok, text })}
           />
         )}
+        {snapshot && tab === "users" && <Users />}
+        {snapshot && tab === "services" && <Services requestConfirm={setConfirm} />}
+        {snapshot && tab === "startup" && <Startup requestConfirm={setConfirm} />}
         {snapshot && tab === "tips" && <Tips tips={tips} onAction={handleTipAction} />}
         {snapshot && status && (
           <Fixes

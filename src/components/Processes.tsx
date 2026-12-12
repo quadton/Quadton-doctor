@@ -2,7 +2,7 @@ import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } fro
 
 import * as api from "../api";
 import { bytes, decimal, errorText, rate } from "../format";
-import type { AppDetails, ProcInfo, Settings, Snapshot } from "../types";
+import type { AppDetails, ProcInfo, ProcessDetails, Settings, Snapshot } from "../types";
 
 type SortKey = "name" | "cpu" | "memory" | "disk" | "network" | "status";
 type Direction = "asc" | "desc";
@@ -113,6 +113,7 @@ export default function Processes({
   const [details, setDetails] = useState<Record<string, AppDetails>>(() =>
     Object.fromEntries(DETAIL_CACHE.entries()),
   );
+  const [info, setInfo] = useState<ProcessDetails | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewport, setViewport] = useState(520);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -309,6 +310,30 @@ export default function Processes({
       setSelected(null);
     }
   }, [snapshot.processes, selected]);
+
+  // The details panel reads the deeper fields once per pick. The list keeps
+  // running while it loads, so nothing jumps.
+  useEffect(() => {
+    if (selected === null) {
+      setInfo(null);
+      return;
+    }
+    let cancelled = false;
+    setInfo(null);
+    api
+      .getProcessDetails(selected)
+      .then((next) => {
+        if (!cancelled) {
+          setInfo(next);
+        }
+      })
+      .catch(() => {
+        // A protected process refuses: the drawer says not available.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selected]);
 
   const infoFor = useCallback(
     (process: ProcInfo) =>
@@ -558,10 +583,22 @@ export default function Processes({
               <dd>{selectedProcess.pid}</dd>
               <dt>Status</dt>
               <dd>{statusOf(selectedProcess).label}</dd>
-              <dt>CPU</dt>
+              <dt>User</dt>
+              <dd>{textOr(info?.user)}</dd>
+              <dt>CPU now</dt>
               <dd>{cpuText(selectedProcess.cpu)}</dd>
+              <dt>CPU time</dt>
+              <dd>{info?.cpu_time_secs == null ? NOT_AVAILABLE : cpuTime(info.cpu_time_secs)}</dd>
               <dt>Memory</dt>
               <dd>{bytes(selectedProcess.memory)}</dd>
+              <dt>Working set</dt>
+              <dd>{info?.working_set == null ? NOT_AVAILABLE : bytes(info.working_set)}</dd>
+              <dt>Private bytes</dt>
+              <dd>{info?.private_bytes == null ? NOT_AVAILABLE : bytes(info.private_bytes)}</dd>
+              <dt>Started</dt>
+              <dd>{info?.started_at == null ? NOT_AVAILABLE : startedText(info.started_at)}</dd>
+              <dt>Parent</dt>
+              <dd>{parentText(info)}</dd>
               <dt>Disk read</dt>
               <dd>{rate(selectedProcess.disk_read_per_sec)}</dd>
               <dt>Disk write</dt>
@@ -571,6 +608,10 @@ export default function Processes({
               <dt>Window</dt>
               <dd>{selectedProcess.background ? "No, it runs in the background" : "Yes"}</dd>
             </dl>
+            <div className="command-line">
+              <span className="field-label">Command line</span>
+              <p>{textOr(info?.command_line)}</p>
+            </div>
             <div className="drawer-actions">
               <button
                 type="button"
@@ -609,9 +650,9 @@ export default function Processes({
               </button>
             </div>
             <p className="drawer-note">
-              The publisher comes from the file's own version information. Command line,
-              user, parent process and start time are not read in this version, so they
-              are not shown here rather than guessed.
+              The publisher comes from the file's own version information. Windows hides
+              some fields for protected processes, such as system services and antivirus.
+              A hidden field says not available on this PC; it is never shown as a zero.
             </p>
           </aside>
         )}
@@ -631,6 +672,50 @@ export default function Processes({
       )}
     </>
   );
+}
+
+const NOT_AVAILABLE = "Not available on this PC";
+
+function textOr(value: string | null | undefined): string {
+  return value && value.trim().length > 0 ? value : NOT_AVAILABLE;
+}
+
+/** Total processor time in plain words: "3 min 4 s", "2 h 5 min". */
+function cpuTime(seconds: number): string {
+  if (seconds < 60) {
+    return `${seconds} s`;
+  }
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) {
+    const rest = seconds % 60;
+    return rest === 0 ? `${minutes} min` : `${minutes} min ${rest} s`;
+  }
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
+}
+
+/** The start time, in the PC's own date and time format. */
+function startedText(secondsSinceEpoch: number): string {
+  const date = new Date(secondsSinceEpoch * 1000);
+  if (Number.isNaN(date.getTime())) {
+    return NOT_AVAILABLE;
+  }
+  return date.toLocaleString();
+}
+
+/** The parent process: name and PID when Windows gave them, never guessed. */
+function parentText(details: ProcessDetails | null): string {
+  if (!details) {
+    return "Reading…";
+  }
+  if (details.parent_name && details.parent_pid) {
+    return `${details.parent_name} (PID ${details.parent_pid})`;
+  }
+  if (details.parent_pid) {
+    return `PID ${details.parent_pid}`;
+  }
+  return NOT_AVAILABLE;
 }
 
 function detailText(value: string | null | undefined): string {
