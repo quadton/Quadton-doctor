@@ -1,8 +1,13 @@
 name: build
 
+# Checks run on every push and pull request. A release happens only when a
+# version tag is pushed, or when this workflow is started by hand. The version
+# comes from one place: src-tauri/tauri.conf.json. Every other file must agree.
+
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -11,7 +16,6 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  VERSION: 0.3.0
 
 jobs:
   audit:
@@ -60,6 +64,8 @@ jobs:
   windows:
     runs-on: windows-latest
     needs: [audit, checks]
+    # A push to main never builds a release. Only a version tag or a manual run.
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     permissions:
       contents: write
     steps:
@@ -73,32 +79,69 @@ jobs:
         with:
           workspaces: src-tauri -> target
       - run: npm ci --no-audit --no-fund
+
+      - name: Read the version from the app config
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          echo "The version is $version."
+
+      - name: Every file must agree on the version
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          cargo_version=$(grep -m1 '^version' src-tauri/Cargo.toml | cut -d'"' -f2)
+          npm_version=$(node -p "require('./package.json').version")
+          lock_version=$(node -p "require('./package-lock.json').version")
+          echo "tauri.conf.json $VERSION"
+          echo "Cargo.toml      $cargo_version"
+          echo "package.json    $npm_version"
+          echo "package-lock    $lock_version"
+          for other in "$cargo_version" "$npm_version" "$lock_version"; do
+            if [ "$other" != "$VERSION" ]; then
+              echo "::error::The version in the files does not match: $other is not $VERSION."
+              exit 1
+            fi
+          done
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ] && [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
+            echo "::error::The tag $GITHUB_REF_NAME does not match the version $VERSION."
+            exit 1
+          fi
+
       - name: Build
         run: npm run tauri build
+
       - name: Portable zip
         shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: pwsh -File .github/portable.ps1
+
       - name: Release files and notes
         shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: bash .github/release.sh
+
       - uses: actions/upload-artifact@v4
         with:
           name: quadton-doctor-windows
           if-no-files-found: error
           path: release/*
-      - name: Tag
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        shell: bash
-        run: |
-          git tag -f v0.3.0 "$GITHUB_SHA"
-          git push -f origin v0.3.0
+
       - name: Release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.3.0
-          name: Quadton Doctor v0.3.0
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: Quadton Doctor ${{ steps.version.outputs.tag }}
           body_path: release-notes.md
+          make_latest: true
           files: |
             release/*.exe
             release/*.msi
