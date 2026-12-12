@@ -1,5 +1,7 @@
 import type {
   AppDetails,
+  ServiceInfo,
+  StartupApp,
   BatteryStatus,
   CpuStats,
   DiskIo,
@@ -354,6 +356,196 @@ export function mockDetails(paths: string[]): Record<string, AppDetails> {
   return answers;
 }
 
+const SERVICES: ServiceInfo[] = [
+  {
+    name: "Audiosrv",
+    display_name: "Windows Audio",
+    state: "running",
+    start_type: "automatic",
+    account: "NT AUTHORITY\\LocalService",
+    can_stop: true,
+    can_start: false,
+  },
+  {
+    name: "Spooler",
+    display_name: "Print Spooler",
+    state: "running",
+    start_type: "automatic",
+    account: "LocalSystem",
+    can_stop: true,
+    can_start: false,
+  },
+  {
+    name: "WSearch",
+    display_name: "Windows Search",
+    state: "running",
+    start_type: "automatic_delayed",
+    account: "LocalSystem",
+    can_stop: true,
+    can_start: false,
+  },
+  {
+    name: "wuauserv",
+    display_name: "Windows Update",
+    state: "stopped",
+    start_type: "manual",
+    account: "LocalSystem",
+    can_stop: false,
+    can_start: true,
+  },
+  {
+    name: "DiagTrack",
+    display_name: "Connected User Experiences and Telemetry",
+    state: "running",
+    start_type: "automatic",
+    account: "LocalSystem",
+    can_stop: true,
+    can_start: false,
+  },
+  {
+    name: "BITS",
+    display_name: "Background Intelligent Transfer Service",
+    state: "running",
+    start_type: "manual",
+    account: "LocalSystem",
+    can_stop: true,
+    can_start: false,
+  },
+  {
+    name: "SysMain",
+    display_name: "SysMain",
+    state: "running",
+    start_type: "automatic",
+    account: "LocalSystem",
+    can_stop: true,
+    can_start: false,
+  },
+  {
+    name: "Themes",
+    display_name: "Themes",
+    state: "running",
+    start_type: "automatic",
+    account: "LocalSystem",
+    can_stop: true,
+    can_start: false,
+  },
+  {
+    name: "Fax",
+    display_name: "Fax",
+    state: "stopped",
+    start_type: "disabled",
+    account: "LocalSystem",
+    can_stop: false,
+    can_start: false,
+  },
+  {
+    name: "WinDefend",
+    display_name: "Microsoft Defender Antivirus Service",
+    state: "running",
+    start_type: "automatic",
+    account: "LocalSystem",
+    can_stop: false,
+    can_start: false,
+  },
+  {
+    name: "LanmanWorkstation",
+    display_name: "Workstation",
+    state: "running",
+    start_type: "automatic",
+    account: "NT AUTHORITY\\NetworkService",
+    can_stop: true,
+    can_start: false,
+  },
+  {
+    name: "TermService",
+    display_name: "Remote Desktop Services",
+    state: "stopped",
+    start_type: "manual",
+    account: "NT AUTHORITY\\NetworkService",
+    can_stop: false,
+    can_start: true,
+  },
+];
+
+const STARTUP_APPS: StartupApp[] = [
+  {
+    name: "OneDrive",
+    publisher: "Microsoft Corporation",
+    source: "Run (this user)",
+    enabled: true,
+    impact: "medium",
+    impact_measure:
+      "Windows recorded 480 ms of delay at its last startup measurement (startup diagnostics log).",
+    command: '"C:\\Users\\Bunny\\AppData\\Local\\Microsoft\\OneDrive\\OneDrive.exe" /background',
+    can_toggle: true,
+  },
+  {
+    name: "Steam",
+    publisher: "Valve Corporation",
+    source: "Run (this user)",
+    enabled: true,
+    impact: "high",
+    impact_measure:
+      "Windows recorded 1,240 ms of delay at its last startup measurement (startup diagnostics log).",
+    command: '"C:\\Program Files (x86)\\Steam\\steam.exe" -silent',
+    can_toggle: true,
+  },
+  {
+    name: "Discord",
+    publisher: "Discord Inc.",
+    source: "Run (this user)",
+    enabled: false,
+    impact: "none",
+    impact_measure: "Turned off, so it did not run at startup.",
+    command: '"C:\\Users\\Bunny\\AppData\\Local\\Discord\\Update.exe" --processStart Discord.exe',
+    can_toggle: true,
+  },
+  {
+    name: "Teams",
+    publisher: "Microsoft Corporation",
+    source: "Run (this user)",
+    enabled: true,
+    impact: "notmeasured",
+    impact_measure:
+      "Windows has no startup measurement for this app yet. Restart the PC to measure it.",
+    command: '"C:\\Users\\Bunny\\AppData\\Local\\Microsoft\\Teams\\Update.exe" --processStart Teams.exe',
+    can_toggle: true,
+  },
+  {
+    name: "SecurityHealth",
+    publisher: "Microsoft Corporation",
+    source: "Run (all users)",
+    enabled: true,
+    impact: "low",
+    impact_measure:
+      "Windows recorded 90 ms of delay at its last startup measurement (startup diagnostics log).",
+    command: "%windir%\\system32\\SecurityHealthSystray.exe",
+    can_toggle: true,
+  },
+  {
+    name: "Spotify.lnk",
+    publisher: "Spotify AB",
+    source: "Startup folder (this user)",
+    enabled: true,
+    impact: "low",
+    impact_measure:
+      "Windows recorded 120 ms of delay at its last startup measurement (startup diagnostics log).",
+    command: "C:\\Users\\Bunny\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\Spotify.lnk",
+    can_toggle: true,
+  },
+  {
+    name: "LegacyHelper",
+    publisher: null,
+    source: "Run (all users)",
+    enabled: null,
+    impact: "notmeasured",
+    impact_measure:
+      "Windows keeps no startup approval record for this entry, so it is listed read-only.",
+    command: "C:\\ProgramData\\LegacyHelper\\helper.exe",
+    can_toggle: false,
+  },
+];
+
 /** Answers a command with mock data, or null when the command is real. */
 export function mockCommand(command: string, args?: Record<string, unknown>): unknown {
   switch (command) {
@@ -367,6 +559,60 @@ export function mockCommand(command: string, args?: Record<string, unknown>): un
       return mockStatus();
     case "get_app_details":
       return mockDetails((args?.paths as string[]) ?? []);
+    case "get_process_details": {
+      const pid = Number(args?.pid ?? 0);
+      const row = processes().find((process) => process.pid === pid);
+      return {
+        pid,
+        name: row?.name ?? "unknown.exe",
+        command_line: row
+          ? `"${row.exe}" --background --profile default`
+          : null,
+        user: row ? (row.background ? "NT AUTHORITY\\SYSTEM" : "BUNNY-PC\\Bunny") : null,
+        parent_pid: row ? Math.max(4, row.pid - 12) : null,
+        parent_name: row ? "explorer.exe" : null,
+        started_at: Math.floor(Date.now() / 1000) - 5_400,
+        cpu_time_secs: row ? Math.round(row.cpu * 13) + 42 : null,
+        working_set: row?.memory ?? null,
+        private_bytes: row ? Math.round(row.memory * 0.82) : null,
+      };
+    }
+    case "get_users": {
+      // Two accounts, with the same whole-PC totals the summary strip shows.
+      const rows = processes();
+      const foreground = rows.filter((row) => !row.background);
+      const background = rows.filter((row) => row.background);
+      const split = (share: number, cpu: number) => Math.round(cpu * share * 10) / 10;
+      return [
+        {
+          account: "NT AUTHORITY\\SYSTEM",
+          processes: background.length,
+          cpu: split(0.68, CPU.usage),
+          memory: Math.round(MEMORY.used * 0.69),
+        },
+        {
+          account: "BUNNY-PC\\Bunny",
+          processes: foreground.length,
+          cpu: split(0.32, CPU.usage),
+          memory: Math.round(MEMORY.used * 0.31),
+        },
+      ].sort((a, b) => b.memory - a.memory);
+    }
+    case "get_services":
+      return SERVICES;
+    case "service_control": {
+      const name = String(args?.name ?? "");
+      const action = String(args?.action ?? "");
+      return `${name} ${action === "start" ? "is starting" : "stopped"}. (Mock data.)`;
+    }
+    case "get_startup_apps":
+      return STARTUP_APPS;
+    case "set_startup": {
+      const name = String(args?.name ?? "");
+      return args?.enabled
+        ? `${name} will start with Windows again. (Mock data.)`
+        : `${name} will not start with Windows. It stays installed. (Mock data.)`;
+    }
     case "check_update":
       return null;
     case "get_diagnostics":
