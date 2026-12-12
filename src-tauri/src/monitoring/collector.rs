@@ -18,8 +18,11 @@ use crate::monitoring::lifecycle::Lifecycle;
 const PROCESS_REFRESH: Duration = Duration::from_millis(1900);
 const DISK_REFRESH: Duration = Duration::from_secs(5);
 const NETWORK_REFRESH: Duration = Duration::from_millis(900);
-const SUSTAINED_THRESHOLD: f32 = 40.0;
-const MIN_SUSTAINED_SECONDS: u64 = 20;
+/// One app over a quarter of the whole CPU, for a full minute, is a cause.
+const SUSTAINED_THRESHOLD: f32 = 25.0;
+const MIN_SUSTAINED_SECONDS: u64 = 60;
+/// Drive health is asked rarely: it does not change second by second.
+const HEALTH_REFRESH: Duration = Duration::from_secs(300);
 
 struct CpuTrack {
     name: String,
@@ -50,6 +53,13 @@ pub struct Collector {
     /// When each process was first seen and how much memory it had then.
     mem_start: HashMap<u32, (Instant, u64)>,
     top_mover: Option<Mover>,
+    /// The drive's own idle and elapsed counters at the last process refresh.
+    disk_counters: Option<(i64, i64)>,
+    disk_counter_at: Option<Instant>,
+    disk_busy: Option<f32>,
+    /// A line from a drive that said it may fail.
+    smart_warning: Option<String>,
+    last_health_check: Option<Instant>,
 }
 
 impl Collector {
@@ -78,6 +88,11 @@ impl Collector {
             history: Vec::new(),
             mem_start: HashMap::new(),
             top_mover: None,
+            disk_counters: None,
+            disk_counter_at: None,
+            disk_busy: None,
+            smart_warning: None,
+            last_health_check: None,
         }
     }
 
@@ -101,16 +116,26 @@ impl Collector {
                 .first()
                 .map(|cpu| cpu.brand().trim().to_string())
                 .unwrap_or_default(),
-            usage: round1(self.system.global_cpu_usage()),
+            // One definition: the whole-machine figure is the mean of the cores,
+            // so the cores on the screen always add up to the total.
+            usage: core::metrics::cpu_percent(&per_core),
             per_core,
         };
 
+        // Cached, committed and the commit limit come from the same source Task
+        // Manager reads. If Windows will not answer, they stay "not available".
+        let (cached, committed, commit_limit) = crate::winapi_extra::memory_breakdown()
+            .map(|(cached, committed, limit)| (Some(cached), Some(committed), Some(limit)))
+            .unwrap_or((None, None, None));
         let memory = MemoryStats {
             used: self.system.used_memory(),
             total: self.system.total_memory(),
             available: self.system.available_memory(),
             swap_used: self.system.used_swap(),
             swap_total: self.system.total_swap(),
+            cached,
+            committed,
+            commit_limit,
         };
 
         let disks = self
@@ -146,6 +171,10 @@ impl Collector {
             self_cost: SelfCost::default(),
             paused: false,
             why: quadton_core::why::WhyAnswer::default(),
+            battery: crate::winapi_extra::battery(),
+            temp_free: crate::winapi_extra::temp_free(),
+            disk_busy: self.disk_busy,
+            smart_warning: self.smart_warning.clone(),
         };
         snapshot.tips = core::tips::evaluate(&snapshot);
         snapshot.why = core::why::answer(&snapshot);
@@ -239,9 +268,41 @@ impl Collector {
         self.last_process_refresh = Some(now);
         self.system.refresh_processes(ProcessesToUpdate::All, true);
 
+        // Drive busy time since the last pass. Busy time is not throughput, so
+        // this is the only honest source for a "disk is 100% busy" reading. It
+        // is a slow call, so it runs at most once a second.
+        let counters_due = self
+            .disk_counter_at
+            .map(|last| last.elapsed() >= Duration::from_millis(900))
+            .unwrap_or(true);
+        if counters_due {
+            self.disk_counter_at = Some(Instant::now());
+        }
+        if let Some(counters) = counters_due
+            .then(crate::winapi_extra::disk_counters)
+            .flatten()
+        {
+            if let Some(previous) = self.disk_counters {
+                let idle = (counters.0 - previous.0).max(0) as u64;
+                let window = (counters.1 - previous.1).max(0) as u64;
+                self.disk_busy = Some(core::metrics::busy_percent(idle, window));
+            }
+            self.disk_counters = Some(counters);
+        }
+        // Drive health changes slowly; ask every five minutes, not every second.
+        let health_due = self
+            .last_health_check
+            .map(|last| last.elapsed() >= HEALTH_REFRESH)
+            .unwrap_or(true);
+        if health_due {
+            self.smart_warning = crate::winapi_extra::drive_warning();
+            self.last_health_check = Some(Instant::now());
+        }
+
         let delta = elapsed.as_secs_f64().max(0.001);
         let cores = self.system.cpus().len().max(1) as f32;
         let visible = crate::winapi::visible_window_pids();
+        let hung = crate::winapi_extra::hung_pids();
         let connections = self.lifecycle.connection_counts();
 
         let mut processes = Vec::with_capacity(self.system.processes().len());
@@ -295,6 +356,8 @@ impl Collector {
                 disk_write_per_sec: write_rate,
                 background: !visible.contains(&pid),
                 connections: connections.get(&pid).copied().unwrap_or(0),
+                // Only a process with a window can be "not responding".
+                responding: visible.contains(&pid).then(|| !hung.contains(&pid)),
             });
         }
 
