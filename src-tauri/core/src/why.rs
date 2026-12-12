@@ -297,6 +297,10 @@ mod tests {
             self_cost: Default::default(),
             paused: false,
             why: Default::default(),
+            battery: None,
+            temp_free: Some(50 * GB),
+            disk_busy: Some(3.0),
+            smart_warning: None,
         }
     }
 
@@ -316,6 +320,7 @@ mod tests {
             disk_write_per_sec: 0,
             background: true,
             connections: 0,
+            responding: None,
         }
     }
 
