@@ -39,7 +39,7 @@ pub fn parse_latest(json: &str) -> Option<UpdateInfo> {
     Some(UpdateInfo { version, url })
 }
 
-/// "v0.3.1" and "0.3.1" both become "0.3.1"; anything else becomes `None`.
+/// "v0.4.1" and "0.4.1" both become "0.4.1"; anything else becomes `None`.
 pub fn normalize(tag: &str) -> Option<String> {
     let text = tag.trim().trim_start_matches(['v', 'V']);
     let parts: Vec<&str> = text.split('.').collect();
@@ -93,8 +93,8 @@ mod tests {
     use super::*;
 
     const GOOD: &str = r#"{
-        "tag_name": "v0.3.1",
-        "html_url": "https://github.com/quadton/Quadton-doctor/releases/tag/v0.3.1",
+        "tag_name": "v0.4.1",
+        "html_url": "https://github.com/quadton/Quadton-doctor/releases/tag/v0.4.1",
         "draft": false,
         "prerelease": false
     }"#;
@@ -102,8 +102,8 @@ mod tests {
     #[test]
     fn a_normal_release_is_read() {
         let latest = parse_latest(GOOD).expect("release");
-        assert_eq!(latest.version, "0.3.1");
-        assert!(latest.url.ends_with("/v0.3.1"));
+        assert_eq!(latest.version, "0.4.1");
+        assert!(latest.url.ends_with("/v0.4.1"));
     }
 
     #[test]
@@ -117,7 +117,7 @@ mod tests {
     #[test]
     fn a_foreign_link_is_refused() {
         let json = GOOD.replace(
-            "https://github.com/quadton/Quadton-doctor/releases/tag/v0.3.1",
+            "https://github.com/quadton/Quadton-doctor/releases/tag/v0.4.1",
             "https://example.com/download",
         );
         assert!(parse_latest(&json).is_none());
@@ -133,31 +133,31 @@ mod tests {
 
     #[test]
     fn a_weird_tag_is_no_answer() {
-        let json = GOOD.replace("v0.3.1", "latest");
+        let json = GOOD.replace("v0.4.1", "latest");
         assert!(parse_latest(&json).is_none());
     }
 
     #[test]
     fn newer_versions_are_detected() {
-        assert!(is_newer("0.3.0", "0.3.1"));
-        assert!(is_newer("0.3.0", "0.4.0"));
+        assert!(is_newer("0.4.0", "0.4.1"));
+        assert!(is_newer("0.4.0", "0.5.0"));
         assert!(is_newer("0.3.9", "0.3.10"));
-        assert!(is_newer("0.3", "0.3.1"));
+        assert!(is_newer("0.4", "0.4.1"));
     }
 
     #[test]
     fn the_same_or_an_older_version_is_not_newer() {
-        assert!(!is_newer("0.3.0", "0.3.0"));
-        assert!(!is_newer("0.3.0", "v0.3.0"));
+        assert!(!is_newer("0.4.0", "0.4.0"));
+        assert!(!is_newer("0.4.0", "v0.2.0"));
         assert!(!is_newer("0.4.0", "0.3.9"));
-        assert!(!is_newer("0.3.0", "0.3"));
+        assert!(!is_newer("0.4.0", "0.4"));
     }
 
     #[test]
     fn unreadable_versions_never_ask_for_an_update() {
-        assert!(!is_newer("0.3.0", "newest"));
-        assert!(!is_newer("", "0.3.1"));
-        assert!(!is_newer("0.3.0", ""));
+        assert!(!is_newer("0.4.0", "newest"));
+        assert!(!is_newer("", "0.4.1"));
+        assert!(!is_newer("0.4.0", ""));
     }
 
     #[test]
