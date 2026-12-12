@@ -140,16 +140,38 @@ export default function App() {
         }
       }
     };
-    void tick();
-    if (settings.paused) {
-      return () => {
-        cancelled = true;
-      };
+    // No timer runs while the window is hidden or monitoring is paused: the
+    // app asks for nothing, so it costs nothing. Showing the window again
+    // starts one fresh reading at once, then the normal rate.
+    let timer: number | null = null;
+    const start = () => {
+      if (timer !== null || settings.paused) {
+        return;
+      }
+      void tick();
+      timer = window.setInterval(tick, settings.refresh_ms);
+    };
+    const stop = () => {
+      if (timer !== null) {
+        window.clearInterval(timer);
+        timer = null;
+      }
+    };
+    const onVisibility = () => {
+      if (document.hidden) {
+        stop();
+      } else {
+        start();
+      }
+    };
+    if (!document.hidden) {
+      start();
     }
-    const timer = window.setInterval(tick, settings.refresh_ms);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       cancelled = true;
-      window.clearInterval(timer);
+      stop();
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [settings]);
 
