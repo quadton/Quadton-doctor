@@ -393,6 +393,41 @@ pub fn open_release(url: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The text Windows itself has for an error code, without the trailing newline.
+///
+/// Used for refusals from the service manager and the registry, so the owner
+/// reads the real reason instead of a number.
+pub fn error_message(code: u32) -> String {
+    use windows_sys::Win32::System::Diagnostics::Debug::{
+        FormatMessageW, FORMAT_MESSAGE_FROM_SYSTEM, FORMAT_MESSAGE_IGNORE_INSERTS,
+    };
+    let mut buffer = vec![0u16; 1024];
+    // SAFETY: `buffer` is a live allocation of the length passed in, and Windows
+    // writes at most that many UTF-16 units. No source pointer is given, so only
+    // the system message table is read.
+    let len = unsafe {
+        FormatMessageW(
+            FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+            std::ptr::null(),
+            code,
+            0,
+            buffer.as_mut_ptr(),
+            buffer.len() as u32,
+            std::ptr::null(),
+        )
+    };
+    if len == 0 {
+        return format!("Windows error {code}");
+    }
+    let text = String::from_utf16_lossy(&buffer[..len as usize]);
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        format!("Windows error {code}")
+    } else {
+        trimmed.to_string()
+    }
+}
+
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
 }
