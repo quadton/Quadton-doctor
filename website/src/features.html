@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Features — Quadton Doctor</title>
+    <meta
+      name="description"
+      content="What Quadton Doctor does in version {{VERSION}}: readings, the plain why answer, tips and diagnostics, the Task Manager parts, fixes with a before and after, themes, tray and portable use."
+    />
+    <link rel="icon" href="assets/icon-1024.png" />
+    <link rel="stylesheet" href="assets/style.css" />
+    <script>
+      try {
+        var saved = localStorage.getItem("qd-theme");
+        var dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+        document.documentElement.dataset.theme =
+          saved === "light" || saved === "dark" ? saved : dark ? "dark" : "light";
+      } catch (error) {}
+    </script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="wrap">
+        <a class="brand" href="index.html">
+          <img src="assets/icon-1024.png" alt="" width="30" height="30" />
+          Quadton Doctor
+        </a>
+        <nav class="nav" aria-label="Main">
+          <a href="features.html" aria-current="page">Features</a>
+          <a href="downloads.html">Downloads</a>
+          <a href="privacy.html">Privacy</a>
+          <a href="terms.html">Terms</a>
+        </nav>
+        <button class="theme-toggle" type="button" data-theme-toggle>
+          <span class="dot" aria-hidden="true"></span>
+          <span data-theme-label>Dark</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <div class="prose">
+        <h1>What Quadton Doctor does</h1>
+        <p class="lede">
+          This is the whole list for version {{VERSION}}. Everything here works on this PC, with
+          no account and no network, except the update check.
+        </p>
+      </div>
+
+      <section aria-labelledby="readings">
+        <h2 id="readings">Readings</h2>
+        <div class="grid-2">
+          <div class="card">
+            <h3>Processor</h3>
+            <p>
+              Use for each core and for the whole PC. The whole-PC figure is the mean of the
+              cores, so the numbers on the screen always add up.
+            </p>
+          </div>
+          <div class="card">
+            <h3>Memory</h3>
+            <p>
+              In use and installed, plus cached, committed and the commit limit, read from the
+              same place Task Manager reads them.
+            </p>
+          </div>
+          <div class="card">
+            <h3>Disks</h3>
+            <p>
+              Free space on each drive, live read and write speed, and how busy the drive is,
+              taken from the drive's own idle and busy counters.
+            </p>
+          </div>
+          <div class="card">
+            <h3>Network and power</h3>
+            <p>
+              Download and upload speed, uptime, battery state, the number of startup apps and
+              the current power plan.
+            </p>
+          </div>
+        </div>
+        <p class="muted small" style="margin-top: 1rem">
+          Values refresh about once a second. You can slow that down to every 5 seconds or
+          pause it, from the header, the tray menu or Settings.
+        </p>
+      </section>
+
+      <section aria-labelledby="why">
+        <h2 id="why">The “why” answer</h2>
+        <p class="lede">
+          The top of the overview answers one question: why is my PC slow right now? It is one
+          short sentence built from the live numbers, and it names the process and the account
+          behind the slowdown.
+        </p>
+        <p class="muted">
+          When nothing is wrong, it says so. When a number is missing, it says that instead of
+          guessing.
+        </p>
+      </section>
+
+      <section aria-labelledby="tips">
+        <h2 id="tips">Tips and the diagnostics report</h2>
+        <p class="lede">
+          The Attention tab lists what is worth a look. Each tip has a plain title, why it
+          matters, the real numbers behind it, and what to do. Eight local rules decide what
+          appears:
+        </p>
+        <ul>
+          <li>Memory above 85% in use</li>
+          <li>One process above 40% of the processor for more than 20 seconds</li>
+          <li>A fixed drive under 10% free</li>
+          <li>More than 10 startup apps</li>
+          <li>One process causing very high disk activity</li>
+          <li>Many background apps for the memory installed</li>
+          <li>No restart for more than 7 days</li>
+          <li>High network use, named by the app with the most open connections</li>
+        </ul>
+        <p class="muted">
+          Turn off a tip type you do not want to see, in Settings. A muted tip never changes a
+          number or an action. There is also a <code>--diagnostics</code> switch that prints
+          what the app can read on this PC. It writes no file and sends nothing.
+        </p>
+      </section>
+
+      <section aria-labelledby="taskmanager">
+        <h2 id="taskmanager">The Task Manager parts</h2>
+        <div class="shots">
+          <figure class="shot">
+            <img
+              src="shots/services.png"
+              alt="The service list, with name, display name, state, start type and the account each service runs as"
+              width="1280"
+              height="900"
+              loading="lazy"
+              decoding="async"
+            />
+            <figcaption>Services: state, start type and the account each one runs as.</figcaption>
+          </figure>
+          <figure class="shot">
+            <img
+              src="shots/startup.png"
+              alt="The startup list, with publisher, on or off state and the impact Windows measured"
+              width="1280"
+              height="900"
+              loading="lazy"
+              decoding="async"
+            />
+            <figcaption>Startup apps, with the impact Windows measured.</figcaption>
+          </figure>
+        </div>
+        <div class="grid-2" style="margin-top: 1rem">
+          <div class="card">
+            <h3>Processes</h3>
+            <p>
+              Every process with its name, PID, processor use, memory, disk use and the app it
+              belongs to. Sort by any column, search by name or PID, and group by app.
+              Background processes are marked, using visible windows to tell them apart.
+            </p>
+          </div>
+          <div class="card">
+            <h3>Details</h3>
+            <p>
+              Click a process to see its command line, the account that owns it, the parent
+              process and its PID, the start time, total processor time, the working set and
+              the private bytes.
+            </p>
+          </div>
+          <div class="card">
+            <h3>Accounts</h3>
+            <p>
+              Running processes grouped by the account that runs them, with a processor total
+              and a memory total for each account.
+            </p>
+          </div>
+          <div class="card">
+            <h3>Services</h3>
+            <p>
+              Every Windows service with its name, display name, state, start type and the
+              account it runs as. Stop, start and restart appear only where Windows allows
+              them, always behind the confirm dialog. There is no disable and no delete.
+            </p>
+          </div>
+          <div class="card">
+            <h3>Startup</h3>
+            <p>
+              Apps that start with Windows, from both Run keys and both startup folders, with
+              the publisher, the on or off state and the impact Windows recorded at the last
+              start. On and off use the same record Windows itself writes.
+            </p>
+          </div>
+          <div class="card">
+            <h3>Performance and app history</h3>
+            <p>
+              A short history for processor, memory, disk and network. Per-app totals for this
+              run: peak processor use, memory now, and the bytes each app has moved.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="fixes">
+        <h2 id="fixes">Fixes with a before and after</h2>
+        <p class="lede">
+          Each fix starts only when you press its button and confirm. The app takes a reading
+          before, runs the fix, takes a reading after, and adds a short result line. A fix with
+          no number, like a power plan change, says in words what changed.
+        </p>
+        <div class="grid-2">
+          <div class="card">
+            <h3>Clear temporary files</h3>
+            <p>
+              Scans first, shows the folders, the file count, the size and a sample, then
+              deletes only that exact list. Files in use are skipped, links and junctions are
+              never followed, and folders are never deleted.
+            </p>
+          </div>
+          <div class="card">
+            <h3>Power plan</h3>
+            <p>
+              Switches to High performance or back to Balanced. This one needs administrator
+              rights, and the app asks Windows for them in the normal way.
+            </p>
+          </div>
+          <div class="card">
+            <h3>Restart Explorer</h3>
+            <p>Restarts the taskbar and desktop, with a warning that they blink.</p>
+          </div>
+          <div class="card">
+            <h3>End a task</h3>
+            <p>
+              From the process list or the details panel, always with a confirm that names the
+              process or the whole app.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="look">
+        <h2 id="look">Themes, tray and portable use</h2>
+        <div class="grid-3">
+          <div class="card">
+            <h3>Light and dark</h3>
+            <p>
+              Light, dark, or follow Windows. A theme change fades over about a third of a
+              second, and the Windows “reduce motion” setting makes it instant.
+            </p>
+          </div>
+          <div class="card">
+            <h3>Tray</h3>
+            <p>
+              Closing the window hides it to the tray. Quit lives in the tray menu, and the
+              tray menu can pause monitoring too.
+            </p>
+          </div>
+          <div class="card">
+            <h3>Portable</h3>
+            <p>
+              Put a file named <code>portable</code> next to the exe, or use the portable zip,
+              and the settings stay in that folder. No registry writes, no autostart entry.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="limits">
+        <h2 id="limits">What it does not do</h2>
+        <div class="note">
+          <ul style="margin-bottom: 0">
+            <li>
+              It shows no GPU reading and no temperature unless this PC has a real source for
+              one. Windows does not give them on every PC, and the app does not invent them.
+            </li>
+            <li>
+              The drive health line is the failure flag Windows exposes. It is not a full drive
+              report, and it shows no temperatures or wear levels.
+            </li>
+            <li>
+              Startup impact needs a measurement Windows writes at boot. An app with no record
+              yet shows “Not measured”, as Task Manager does.
+            </li>
+            <li>
+              Network use per app is a count of open connections, not bytes. Windows gives no
+              per-app byte counts.
+            </li>
+            <li>
+              There is no registry cleaning, no driver update, no fan control and no
+              overclocking. The update check only tells you that a new version exists. It
+              downloads and installs nothing.
+            </li>
+          </ul>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap footer-grid">
+        <div>
+          <strong>Quadton Doctor {{VERSION}}</strong> — a PC doctor for Windows.<br />
+          Free software under the MIT licence.
+        </div>
+        <nav class="footer-links" aria-label="Footer">
+          <a href="index.html">Home</a>
+          <a href="downloads.html">Downloads</a>
+          <a href="privacy.html">Privacy</a>
+          <a href="terms.html">Terms</a>
+          <a href="{{REPO}}">GitHub</a>
+          <a href="{{REPO}}/blob/main/LICENSE">MIT licence</a>
+        </nav>
+      </div>
+    </footer>
+
+    <script src="assets/site.js"></script>
+  </body>
+</html>

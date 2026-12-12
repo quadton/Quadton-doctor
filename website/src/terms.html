@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Terms of Service — Quadton Doctor</title>
+    <meta
+      name="description"
+      content="Plain terms for Quadton Doctor: free software under the MIT licence, provided as is, and it changes only what you approve."
+    />
+    <link rel="icon" href="assets/icon-1024.png" />
+    <link rel="stylesheet" href="assets/style.css" />
+    <script>
+      try {
+        var saved = localStorage.getItem("qd-theme");
+        var dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+        document.documentElement.dataset.theme =
+          saved === "light" || saved === "dark" ? saved : dark ? "dark" : "light";
+      } catch (error) {}
+    </script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="wrap">
+        <a class="brand" href="index.html">
+          <img src="assets/icon-1024.png" alt="" width="30" height="30" />
+          Quadton Doctor
+        </a>
+        <nav class="nav" aria-label="Main">
+          <a href="features.html">Features</a>
+          <a href="downloads.html">Downloads</a>
+          <a href="privacy.html">Privacy</a>
+          <a href="terms.html" aria-current="page">Terms</a>
+        </nav>
+        <button class="theme-toggle" type="button" data-theme-toggle>
+          <span class="dot" aria-hidden="true"></span>
+          <span data-theme-label>Dark</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <div class="prose">
+        <h1>Terms of Service</h1>
+        <p class="updated">Last updated: 12 December 2026</p>
+        <p class="lede">
+          These are short terms for a small, free app. They are written to be read, not to hide
+          anything.
+        </p>
+
+        <h2>The app is free software</h2>
+        <p>
+          Quadton Doctor is free to download and use. It is released under the MIT licence. The
+          licence is the legal document that covers the software, and it says what you may do
+          with the code: use it, change it and share it, with the copyright notice kept.
+        </p>
+
+        <h2>It changes only what you approve</h2>
+        <p>
+          The app reads information from your PC. It changes something only after you press a
+          button and confirm, and the confirm names the exact target. Nothing runs in the
+          background and nothing changes on its own.
+        </p>
+
+        <h2>Provided as is</h2>
+        <p>
+          The app is provided as is, without a warranty of any kind. There is no promise that it
+          will find every problem, that a reading is complete, or that it works on every PC.
+          Some values depend on what Windows is willing to give, and the app says so when a
+          value is missing.
+        </p>
+
+        <h2>You use it at your own risk</h2>
+        <p>
+          You are responsible for what you approve. Ending a process, clearing temporary files,
+          changing the power plan, restarting Explorer, or starting and stopping a service can
+          lose unsaved work or change how a program behaves. Read the confirm dialog before you
+          accept it, and keep your own backups.
+        </p>
+
+        <h2>No account, no payment, no company</h2>
+        <p>
+          There is no account to create and nothing to pay. The app is made by one open-source
+          project on GitHub, not by a company with an office and a support desk. Support happens
+          in the open, on the
+          <a href="{{REPO}}/issues">issue tracker</a>.
+        </p>
+
+        <h2>This page and the repository are the whole agreement</h2>
+        <p>
+          These terms, the privacy policy on this site, and the licence in the repository are
+          the whole agreement between you and the project. Nothing said elsewhere adds to them.
+          If the licence and these terms ever disagree about the software, the licence wins.
+        </p>
+
+        <h2>Changes to these terms</h2>
+        <p>
+          If these terms change, the date at the top of this page changes with them. A change
+          takes effect when the new page is published here.
+        </p>
+
+        <h2>Questions</h2>
+        <p>
+          Ask on the <a href="{{REPO}}/issues">issue tracker</a>. Do not put private details in a
+          public issue.
+        </p>
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap footer-grid">
+        <div>
+          <strong>Quadton Doctor {{VERSION}}</strong> — a PC doctor for Windows.<br />
+          Free software under the MIT licence.
+        </div>
+        <nav class="footer-links" aria-label="Footer">
+          <a href="index.html">Home</a>
+          <a href="features.html">Features</a>
+          <a href="downloads.html">Downloads</a>
+          <a href="privacy.html">Privacy</a>
+          <a href="{{REPO}}">GitHub</a>
+          <a href="{{REPO}}/blob/main/LICENSE">MIT licence</a>
+        </nav>
+      </div>
+    </footer>
+
+    <script src="assets/site.js"></script>
+  </body>
+</html>
