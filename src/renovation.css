@@ -475,7 +475,7 @@
   margin-top: 2px;
   color: var(--muted);
   font-size: 12px;
-  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 
 .facts-list {
@@ -492,7 +492,7 @@
 
 .facts-list dd {
   margin: 0;
-  word-break: break-all;
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 
@@ -744,4 +744,133 @@
   .drawer {
     width: 290px;
   }
+}
+
+/* ---------- accounts, services and startup ---------- */
+
+.view-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.view-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.view-toolbar .search {
+  flex: 1;
+  min-width: 200px;
+}
+
+.small-text {
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.panel.flush-top {
+  padding-top: 4px;
+}
+
+.history-table.wide th:first-child,
+.history-table.wide td:first-child {
+  width: 34%;
+}
+
+.cell-title {
+  display: block;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.cell-sub {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.history-table td {
+  vertical-align: top;
+}
+
+.row-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.services-table td:nth-child(4) {
+  max-width: 190px;
+  word-break: break-word;
+}
+
+.command-line {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.command-line .field-label {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.command-line p {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 1080px) {
+  .history-table.wide th:first-child,
+  .history-table.wide td:first-child {
+    width: 28%;
+  }
+}
+
+/* The service and startup tables are words, not figures: read them left to right. */
+.services-table th,
+.services-table td,
+.startup-table th,
+.startup-table td {
+  text-align: left;
+}
+
+.services-table th:last-child,
+.services-table td:last-child,
+.startup-table th:last-child,
+.startup-table td:last-child {
+  text-align: right;
+}
+
+.startup-table td:nth-child(4) {
+  max-width: 380px;
+}
+
+.services-table td:nth-child(4) {
+  width: 26%;
+}
+
+.services-table td:last-child {
+  width: 170px;
+}
+
+.startup-table td:last-child {
+  width: 120px;
+}
+
+.startup-table .state {
+  margin-bottom: 2px;
 }
