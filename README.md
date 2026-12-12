@@ -199,7 +199,7 @@ your download gives the same fingerprint, the file arrived exactly as it was bui
 Open PowerShell in the folder you downloaded to and run:
 
 ```powershell
-Get-FileHash ".\Quadton Doctor_0.3.0_x64-setup.exe" -Algorithm SHA256
+Get-FileHash ".\Quadton Doctor_0.4.0_x64-setup.exe" -Algorithm SHA256
 ```
 
 Use the real file name for the `.msi` or the `.zip`. Compare the long line it prints with

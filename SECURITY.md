@@ -41,7 +41,7 @@ as it was built. If it differs, the file is not ours: delete it.
 On Windows, open PowerShell in the folder with the downloaded file and run:
 
 ```powershell
-Get-FileHash ".\Quadton Doctor_0.3.0_x64-setup.exe" -Algorithm SHA256
+Get-FileHash ".\Quadton Doctor_0.4.0_x64-setup.exe" -Algorithm SHA256
 ```
 
 Use the real file name for the `.msi` or the portable `.zip`. Compare the long
