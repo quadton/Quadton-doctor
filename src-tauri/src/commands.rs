@@ -21,20 +21,44 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|error| error.into_inner())
 }
 
+/// Take one reading. The work runs on a worker thread, so a slow pass never
+/// blocks the window, and the snapshot is copied once, not twice.
 #[tauri::command]
-pub fn get_snapshot(app: tauri::AppHandle, state: State<'_, AppState>) -> Snapshot {
+pub async fn get_snapshot(app: tauri::AppHandle) -> Snapshot {
+    let worker = app.clone();
+    tauri::async_runtime::spawn_blocking(move || collect(&worker))
+        .await
+        .unwrap_or_else(|_| {
+            // The worker failed. Take the reading here so the window still gets
+            // numbers instead of an empty screen.
+            let state = app.state::<AppState>();
+            let mut collector = lock(&state.collector);
+            let mut snapshot = collector.snapshot();
+            snapshot.paused = state.is_paused();
+            snapshot
+        })
+}
+
+fn collect(app: &tauri::AppHandle) -> Snapshot {
+    let state = app.state::<AppState>();
     let paused = state.is_paused();
-    let cached = lock(&state.last_snapshot).clone();
+    // Paused means no new reading at all: the last one is returned unchanged.
+    let cached = if paused {
+        lock(&state.last_snapshot).clone()
+    } else {
+        None
+    };
     let mut snapshot = match cached {
-        Some(snapshot) if paused => snapshot,
-        _ => {
+        Some(snapshot) => snapshot,
+        None => {
             let next = lock(&state.collector).snapshot();
+            // One copy for the pause button; the caller gets the original.
             *lock(&state.last_snapshot) = Some(next.clone());
             next
         }
     };
     snapshot.paused = paused;
-    crate::tray::update_tooltip(&app, &snapshot);
+    crate::tray::update_tooltip(app, &snapshot);
     snapshot
 }
 
