@@ -1,0 +1,39 @@
+name: shots
+
+# Renders the mock UI in a headless browser and commits the pictures the README
+# shows. Run it by hand after a change to the interface, or by editing this file.
+# It never runs on a normal push, so it cannot loop with the build workflow.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/shots.yml
+
+permissions:
+  contents: write
+
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm install --no-save --no-package-lock playwright@1.49.1
+      - run: npx playwright install --with-deps chromium
+      - run: node .github/shots.mjs
+      - name: Commit the pictures
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add shots
+          if git diff --cached --quiet; then
+            echo "The pictures did not change."
+          else
+            git commit -m "[shots] Refresh the README screenshots from the mock UI"
+            git push
+          fi
