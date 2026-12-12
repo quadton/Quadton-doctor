@@ -25,8 +25,10 @@ impl Default for Thresholds {
     fn default() -> Self {
         Self {
             ram_high_percent: 85.0,
-            cpu_sustained_percent: 40.0,
-            cpu_sustained_seconds: 20,
+            // One process over 25% of the whole CPU for a full minute is a cause,
+            // not a spike. Task Manager users see this as a stuck program.
+            cpu_sustained_percent: 25.0,
+            cpu_sustained_seconds: 60,
             disk_low_free_ratio: 0.10,
             startup_many: 10,
             disk_busy_bytes_per_sec: 20 * 1024 * 1024,
@@ -70,6 +72,8 @@ pub fn evaluate_with(snapshot: &Snapshot, limits: &Thresholds) -> Vec<Tip> {
     if let Some(tip) = network_tip(snapshot, limits) {
         tips.push(tip);
     }
+    // The deeper rules live in `diagnostics`; they name a cause, not a symptom.
+    tips.extend(crate::diagnostics::evaluate(snapshot));
 
     // One tip per rule, even if a rule is reached twice in one pass or the
     // engine runs again on the next refresh.
@@ -406,6 +410,10 @@ mod tests {
             self_cost: Default::default(),
             paused: false,
             why: Default::default(),
+            battery: None,
+            temp_free: Some(50 * GB),
+            disk_busy: Some(3.0),
+            smart_warning: None,
         }
     }
 
@@ -425,6 +433,7 @@ mod tests {
             disk_write_per_sec: 0,
             background: true,
             connections: 0,
+            responding: None,
         }
     }
 
@@ -465,7 +474,7 @@ mod tests {
             name: "clipper.exe".to_string(),
             app_label: "clipper".to_string(),
             avg_cpu: 55.0,
-            seconds: 30,
+            seconds: 75,
         });
         let tips = evaluate(&snapshot);
         assert!(ids(&tips).contains(&"cpu_sustained"));
@@ -620,7 +629,7 @@ mod tests {
             name: "solo.exe".to_string(),
             app_label: "solo".to_string(),
             avg_cpu: 100.0,
-            seconds: 20,
+            seconds: 61,
         });
         let tips = evaluate(&snapshot);
         let tip = tips
@@ -695,7 +704,7 @@ mod tests {
     }
 
     #[test]
-    fn cpu_threshold_is_inclusive_at_40_percent_and_20_seconds() {
+    fn cpu_threshold_is_inclusive_at_25_percent_and_60_seconds() {
         let mut snapshot = healthy();
         let sample = |avg: f32, seconds: u64| SustainedCpu {
             pid: 5,
@@ -705,14 +714,14 @@ mod tests {
             seconds,
         };
 
-        snapshot.sustained_cpu = vec![sample(40.0, 20)];
-        assert!(flagged(&snapshot, "cpu_sustained"), "exactly 40% for 20s");
+        snapshot.sustained_cpu = vec![sample(25.0, 60)];
+        assert!(flagged(&snapshot, "cpu_sustained"), "exactly 25% for 60s");
 
-        snapshot.sustained_cpu = vec![sample(39.9, 20)];
-        assert!(!flagged(&snapshot, "cpu_sustained"), "39.9% must not fire");
+        snapshot.sustained_cpu = vec![sample(24.9, 60)];
+        assert!(!flagged(&snapshot, "cpu_sustained"), "24.9% must not fire");
 
-        snapshot.sustained_cpu = vec![sample(40.0, 19)];
-        assert!(!flagged(&snapshot, "cpu_sustained"), "19s must not fire");
+        snapshot.sustained_cpu = vec![sample(25.0, 59)];
+        assert!(!flagged(&snapshot, "cpu_sustained"), "59s must not fire");
     }
 
     #[test]
