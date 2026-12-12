@@ -318,7 +318,6 @@ pub fn relaunch_as_admin() -> Result<String, String> {
     Ok("A new administrator window is opening. This window can be closed.".to_string())
 }
 
-
 // ---------- v0.4.0: the Task Manager parts ----------
 
 /// Everything the details panel shows for one process. Every field Windows
