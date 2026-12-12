@@ -6,6 +6,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use quadton_core::fix_report::FixReport;
 use quadton_core::settings::Settings;
+use quadton_core::taskmgr::{ProcessDetails, ServiceInfo, StartupApp, UserGroup};
 use quadton_core::update::UpdateInfo;
 use quadton_core::{PowerInfo, Snapshot, Status, TempCleanResult, TempScan};
 use tauri::{Manager, State};
@@ -315,4 +316,95 @@ pub fn restart_explorer(state: State<'_, AppState>) -> Result<String, String> {
 pub fn relaunch_as_admin() -> Result<String, String> {
     winapi::relaunch_elevated()?;
     Ok("A new administrator window is opening. This window can be closed.".to_string())
+}
+
+
+// ---------- v0.4.0: the Task Manager parts ----------
+
+/// Everything the details panel shows for one process. Every field Windows
+/// refuses comes back empty, and the UI says "not available" for it.
+#[tauri::command]
+pub async fn get_process_details(pid: u32) -> ProcessDetails {
+    tauri::async_runtime::spawn_blocking(move || crate::taskmgr::process_details(pid))
+        .await
+        .unwrap_or_else(|_| ProcessDetails {
+            pid,
+            ..Default::default()
+        })
+}
+
+/// The running processes grouped by the account that runs them.
+///
+/// The totals come from the last reading, so this view can never disagree with
+/// the process list. The owners are read now, in one pass.
+#[tauri::command]
+pub async fn get_users(state: State<'_, AppState>) -> Result<Vec<UserGroup>, String> {
+    let snapshot = lock(&state.last_snapshot).clone();
+    let Some(snapshot) = snapshot else {
+        return Ok(Vec::new());
+    };
+    let accounts = tauri::async_runtime::spawn_blocking(crate::taskmgr::accounts_by_pid)
+        .await
+        .unwrap_or_default();
+    Ok(quadton_core::taskmgr::group_by_user(
+        &snapshot.processes,
+        &accounts,
+    ))
+}
+
+/// Every Win32 service, read on a worker thread: one open per service is slow.
+#[tauri::command]
+pub async fn get_services() -> Result<Vec<ServiceInfo>, String> {
+    tauri::async_runtime::spawn_blocking(crate::services::list)
+        .await
+        .map_err(|error| format!("The service list could not be read: {error}"))?
+}
+
+/// Stop, start or restart one service. The caller confirmed this exact pair.
+#[tauri::command]
+pub fn service_control(
+    state: State<'_, AppState>,
+    name: String,
+    action: String,
+) -> Result<String, String> {
+    let target = crate::services::confirm_target(&name, &action);
+    state
+        .confirmations
+        .take("service_control", &target, now_epoch())?;
+    crate::services::control(&name, &action)
+}
+
+/// The startup apps, with the impact Windows measured at boot.
+#[tauri::command]
+pub async fn get_startup_apps(app: tauri::AppHandle) -> Result<Vec<StartupApp>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let impact = state.startup_impact();
+        crate::startup_apps::list(&impact)
+    })
+    .await
+    .map_err(|error| format!("The startup list could not be read: {error}"))?
+}
+
+/// Turn one startup app on or off, through the record Windows itself uses.
+#[tauri::command]
+pub fn set_startup(
+    state: State<'_, AppState>,
+    name: String,
+    source: String,
+    enabled: bool,
+) -> Result<String, String> {
+    let target = startup_target(&name, &source);
+    state
+        .confirmations
+        .take("startup_toggle", &target, now_epoch())?;
+    let answer = crate::startup_apps::set_enabled(&name, &source, enabled)?;
+    state.clear_startup_impact();
+    Ok(answer)
+}
+
+/// The target string a startup confirmation is keyed by. The UI stages the same
+/// shape: the entry name, a bar, then the source.
+pub fn startup_target(name: &str, source: &str) -> String {
+    format!("{name}|{source}")
 }
