@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use quadton_core::settings::Settings;
 use quadton_core::{Snapshot, TempPlan};
@@ -13,7 +13,14 @@ use crate::update::UpdateCache;
 /// A confirmation is valid for this long before the UI must ask again.
 const TICKET_TTL_SECS: u64 = 120;
 /// Destructive actions the backend will accept a confirmation for.
-const ACTIONS: [&str; 4] = ["end_process", "end_app", "clean_temp", "restart_explorer"];
+const ACTIONS: [&str; 6] = [
+    "end_process",
+    "end_app",
+    "clean_temp",
+    "restart_explorer",
+    "service_control",
+    "startup_toggle",
+];
 
 struct Ticket {
     action: String,
@@ -85,6 +92,9 @@ pub struct AppState {
     pub app_details: Mutex<HashMap<String, AppDetails>>,
     /// The result of this run's update check.
     pub update: Mutex<UpdateCache>,
+    /// Startup impact records from the Windows startup log, kept for ten
+    /// minutes: the log only changes when the PC restarts.
+    pub startup_impact: Mutex<Option<(Instant, HashMap<String, u64>)>>,
 }
 
 impl AppState {
@@ -100,11 +110,36 @@ impl AppState {
             last_snapshot: Mutex::new(None),
             app_details: Mutex::new(HashMap::new()),
             update: Mutex::new(UpdateCache::default()),
+            startup_impact: Mutex::new(None),
         }
     }
 
     pub fn is_paused(&self) -> bool {
         self.paused.load(Ordering::Relaxed)
+    }
+
+    /// Startup impact per app, re-read at most every ten minutes.
+    pub fn startup_impact(&self) -> HashMap<String, u64> {
+        let mut cache = self
+            .startup_impact
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if let Some((at, map)) = cache.as_ref() {
+            if at.elapsed() < Duration::from_secs(600) {
+                return map.clone();
+            }
+        }
+        let fresh = crate::startup_apps::impact_records();
+        *cache = Some((Instant::now(), fresh.clone()));
+        fresh
+    }
+
+    /// Forget the startup impact cache, so the next read is fresh.
+    pub fn clear_startup_impact(&self) {
+        *self
+            .startup_impact
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = None;
     }
 }
 
@@ -147,5 +182,14 @@ mod tests {
     fn an_unknown_action_is_refused() {
         let gate = Confirmations::new();
         assert!(gate.stage("format_disk", "c:", 100).is_err());
+    }
+
+    #[test]
+    fn a_service_and_a_startup_switch_can_be_confirmed() {
+        let gate = Confirmations::new();
+        gate.stage("service_control", "Spooler|stop", 100)
+            .expect("service stage");
+        gate.stage("startup_toggle", "OneDrive|Run (this user)", 100)
+            .expect("startup stage");
     }
 }

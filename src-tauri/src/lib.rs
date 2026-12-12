@@ -5,8 +5,11 @@ mod commands;
 mod diag;
 mod icons;
 mod monitoring;
+mod services;
 mod settings;
+mod startup_apps;
 mod state;
+mod taskmgr;
 mod tray;
 mod update;
 mod winapi;
@@ -44,6 +47,12 @@ pub fn run() {
             commands::get_app_details,
             commands::check_update,
             commands::open_release,
+            commands::get_process_details,
+            commands::get_users,
+            commands::get_services,
+            commands::service_control,
+            commands::get_startup_apps,
+            commands::set_startup,
         ])
         .run(tauri::generate_context!());
 
