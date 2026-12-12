@@ -12,20 +12,31 @@ pub struct CpuStats {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct MemoryStats {
+    /// Installed RAM that Windows can use, in bytes. Hardware reserved memory is
+    /// not part of this, the same as Task Manager's "In use of" figure.
     pub used: u64,
     pub total: u64,
+    /// Free plus standby, in bytes. Task Manager calls this "Available".
     pub available: u64,
     pub swap_used: u64,
     pub swap_total: u64,
+    /// Standby and system cache pages, in bytes. Task Manager's "Cached".
+    /// `None` when Windows did not report it.
+    #[serde(default)]
+    pub cached: Option<u64>,
+    /// Memory promised to programs, page file included. Task Manager's
+    /// "Committed". `None` when Windows did not report it.
+    #[serde(default)]
+    pub committed: Option<u64>,
+    /// The committed limit, in bytes.
+    #[serde(default)]
+    pub commit_limit: Option<u64>,
 }
 
 impl MemoryStats {
+    /// Share of installed memory in use, by the one definition in `metrics`.
     pub fn percent_used(&self) -> f32 {
-        if self.total == 0 {
-            0.0
-        } else {
-            (self.used as f64 / self.total as f64 * 100.0) as f32
-        }
+        crate::metrics::percent_of(self.used, self.total)
     }
 
     pub fn total_gb(&self) -> f64 {
@@ -126,6 +137,10 @@ pub struct ProcInfo {
     pub disk_write_per_sec: u64,
     pub background: bool,
     pub connections: u32,
+    /// `Some(false)` when the process owns a window that Windows calls hung.
+    /// `None` when the process has no window or could not be asked.
+    #[serde(default)]
+    pub responding: Option<bool>,
 }
 
 /// A process that stayed above the CPU threshold for a while.
@@ -197,6 +212,30 @@ pub struct Snapshot {
     /// The plain answer to "Why is my PC slow right now?".
     #[serde(default)]
     pub why: WhyAnswer,
+    /// Battery state, when this PC has a battery.
+    #[serde(default)]
+    pub battery: Option<BatteryStatus>,
+    /// Free bytes on the volume that holds the temporary folder.
+    #[serde(default)]
+    pub temp_free: Option<u64>,
+    /// Busy time of the fixed drives over the last window, as a percent. Busy
+    /// time, not throughput: a slow drive can be 100% busy moving little data.
+    /// `None` when the drives did not answer. See `metrics::busy_percent`.
+    #[serde(default)]
+    pub disk_busy: Option<f32>,
+    /// A plain line from a drive that reported it may fail. `None` when every
+    /// drive is healthy or did not answer.
+    #[serde(default)]
+    pub smart_warning: Option<String>,
+}
+
+/// What Windows reports about the battery. `None` on a PC without one.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct BatteryStatus {
+    /// True when the PC is running on the battery, not on mains power.
+    pub on_battery: bool,
+    /// Charge left, 0-100, when Windows reports it.
+    pub percent: Option<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -271,5 +310,19 @@ mod tests {
         assert!(snapshot.top_mover.is_none());
         assert_eq!(snapshot.self_cost, SelfCost::default());
         assert!(!snapshot.paused);
+        // A value Windows did not report stays "not available", never zero.
+        assert!(snapshot.memory.cached.is_none());
+        assert!(snapshot.memory.committed.is_none());
+        assert!(snapshot.battery.is_none());
+        assert!(snapshot.temp_free.is_none());
+    }
+
+    /// The new readings default to "not available" for a hand-built snapshot.
+    #[test]
+    fn new_readings_start_as_not_available() {
+        let memory = MemoryStats::default();
+        assert!(memory.cached.is_none() && memory.committed.is_none());
+        assert!(memory.percent_used() == 0.0);
+        assert!(Snapshot::default().disk_busy.is_none());
     }
 }
