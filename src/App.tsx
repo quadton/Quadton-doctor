@@ -7,7 +7,9 @@ import Fixes from "./components/Fixes";
 import Overview from "./components/Overview";
 import Processes from "./components/Processes";
 import SettingsPanel from "./components/Settings";
+import Summary from "./components/Summary";
 import Tips from "./components/Tips";
+import TopBar from "./components/TopBar";
 import { errorText } from "./format";
 import { buildReport } from "./report";
 import type {
@@ -28,20 +30,20 @@ interface ResultMessage {
   text: string;
 }
 
+export interface AppTotals {
+  label: string;
+  processes: number;
+  peakCpu: number;
+  memory: number;
+  io: number;
+}
+
 const TITLES: Record<Tab, string> = {
   overview: "Overview",
   processes: "Processes",
-  tips: "What needs attention",
+  tips: "Attention",
   fixes: "Fixes",
   settings: "Settings",
-};
-
-const SUBTITLES: Record<Tab, string> = {
-  overview: "A live look at this PC, in plain English.",
-  processes: "Every running app, sorted the way you need.",
-  tips: "Found on this PC, from the numbers above. No internet, no AI.",
-  fixes: "Nothing changes until you press a button and confirm.",
-  settings: "Theme, refresh rate, tips and diagnostics. Saved on this PC only.",
 };
 
 const WIPE_MS = 340;
@@ -71,9 +73,11 @@ export default function App() {
   const [result, setResult] = useState<ResultMessage | null>(null);
   const [focusSignal, setFocusSignal] = useState(0);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  const [appHistory, setAppHistory] = useState<AppTotals[]>([]);
 
-  // The last snapshot, read by the before-and-after measurement.
   const snapshotRef = useRef<Snapshot | null>(null);
+  // Per-app totals for this run, from numbers we already collect.
+  const totalsRef = useRef<Map<string, AppTotals>>(new Map());
 
   useEffect(() => {
     let cancelled = false;
@@ -103,8 +107,7 @@ export default function App() {
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     const apply = () => {
       const dark =
-        settings.theme === "dark" ||
-        (settings.theme === "system" && media.matches);
+        settings.theme === "dark" || (settings.theme === "system" && media.matches);
       const next = dark ? "dark" : "light";
       const current = document.documentElement.dataset.theme;
       if (current === next) {
@@ -140,9 +143,7 @@ export default function App() {
         }
       }
     };
-    // No timer runs while the window is hidden or monitoring is paused: the
-    // app asks for nothing, so it costs nothing. Showing the window again
-    // starts one fresh reading at once, then the normal rate.
+    // No timer runs while the window is hidden or monitoring is paused.
     let timer: number | null = null;
     const start = () => {
       if (timer !== null || settings.paused) {
@@ -174,6 +175,30 @@ export default function App() {
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [settings]);
+
+  // Session totals: peak CPU, memory now, and the bytes each app has moved.
+  useEffect(() => {
+    if (!snapshot) {
+      return;
+    }
+    const totals = totalsRef.current;
+    for (const process of snapshot.processes) {
+      const key = process.app_label;
+      const entry = totals.get(key) ?? {
+        label: key,
+        processes: 0,
+        peakCpu: 0,
+        memory: 0,
+        io: 0,
+      };
+      entry.memory += process.memory;
+      entry.processes += 1;
+      entry.peakCpu = Math.max(entry.peakCpu, process.cpu);
+      entry.io += process.disk_read_total + process.disk_write_total;
+      totals.set(key, entry);
+    }
+    setAppHistory([...totals.values()].sort((a, b) => b.io - a.io).slice(0, 12));
+  }, [snapshot]);
 
   // One quiet update check per start, at most once a day, silent on any failure.
   useEffect(() => {
@@ -330,7 +355,7 @@ export default function App() {
       const count = names.length;
       setConfirm({
         title: `End all of ${label}?`,
-        body: `This closes ${count} ${count === 1 ? "process" : "processes"} that belong to ${label}. Unsaved work in these processes will be lost.`,
+        body: `This closes ${count} ${count === 1 ? "process" : "processes"} that belong to ${label}. Unsaved work in those processes will be lost.`,
         detail: names.slice(0, 10),
         confirmLabel: count === 1 ? "End 1 process" : `End ${count} processes`,
         danger: true,
@@ -355,8 +380,7 @@ export default function App() {
       body: "Windows restarts the desktop and taskbar. The taskbar will blink for a few seconds. Open apps keep running.",
       detail: ["Fix: Restart Explorer", "Effect: the taskbar and desktop icons restart"],
       confirmLabel: "Restart Explorer",
-      run: () =>
-        measured(async () => ({ text: await api.restartExplorer() })),
+      run: () => measured(async () => ({ text: await api.restartExplorer() })),
     });
   }, [measured]);
 
@@ -383,17 +407,11 @@ export default function App() {
           const group = (snapshot?.processes ?? []).filter(
             (process) => process.app === action.app,
           );
-          askEndApp(
-            action.app,
-            action.label,
-            group.map((process) => process.name),
-          );
+          askEndApp(action.app, action.label, group.map((process) => process.name));
           break;
         }
         case "open_startup":
-          void runAction(async () => ({
-            text: await api.openStartupSettings(),
-          }));
+          void runAction(async () => ({ text: await api.openStartupSettings() }));
           break;
         case "open_fixes":
           setTab("fixes");
@@ -409,158 +427,121 @@ export default function App() {
   );
 
   const allTips = snapshot?.tips ?? [];
-  const tips = allTips.filter(
-    (tip) => !settings?.muted_tips.includes(tip.id),
-  );
+  const tips = allTips.filter((tip) => !settings?.muted_tips.includes(tip.id));
   const important = tips.filter((tip) => tip.severity !== "info").length;
   const health =
     tips.length === 0
       ? "Everything looks fine"
       : important === 0
-        ? `${tips.length} small suggestion${tips.length === 1 ? "" : "s"}`
-        : `${important} thing${important === 1 ? "" : "s"} to look at`;
+        ? `${tips.length} suggestion${tips.length === 1 ? "" : "s"}`
+        : `${important} to look at`;
+
+  const clearHistory = useCallback(() => {
+    totalsRef.current.clear();
+    setAppHistory([]);
+  }, []);
 
   return (
-    <div className="app">
-      <aside className="sidebar">
-        <div className="brand">
-          <span className="brand-mark" aria-hidden="true">
-            <img src="/q-mark.png" alt="" />
-          </span>
-          <span className="brand-name">
-            Quadton
-            <small>Doctor</small>
-          </span>
-        </div>
-        <nav className="nav">
-          {(Object.keys(TITLES) as Tab[]).map((key) => (
-            <button
-              key={key}
-              type="button"
-              className={`nav-item${tab === key ? " active" : ""}`}
-              onClick={() => setTab(key)}
-            >
-              <span>{key === "tips" ? "Attention" : TITLES[key]}</span>
-              {key === "tips" && tips.length > 0 && (
-                <span className={`nav-count${important > 0 ? " hot" : ""}`}>{tips.length}</span>
-              )}
-            </button>
-          ))}
-        </nav>
-        <div className="sidebar-foot">
-          <p>Works offline. The only network call is an optional update check.</p>
-          {snapshot && (
-            <p className="self-cost">
-              Quadton Doctor: {formatBytes(snapshot.self_cost.memory)},{" "}
-              {snapshot.self_cost.cpu.toFixed(1)}% CPU
-            </p>
-          )}
-          <p className={status?.is_admin ? "admin-chip" : "admin-chip muted"}>
-            {status === null
-              ? "Checking permissions…"
-              : status.is_admin
-                ? "Running as administrator"
-                : "Running without administrator rights"}
-          </p>
-        </div>
-      </aside>
+    <div className="shell">
+      <TopBar
+        snapshot={snapshot}
+        health={health}
+        important={important}
+        paused={paused}
+        onTogglePause={() => void togglePause()}
+        refreshMs={settings?.refresh_ms ?? 1000}
+        onRefreshChange={(ms) => updateSettings({ refresh_ms: ms })}
+        onCopyReport={() => void copyReport()}
+        onOpenSettings={() => setTab("settings")}
+        onOpenAttention={() => setTab("tips")}
+        liveError={liveError}
+      />
 
-      <main className="main">
-        <header className="topbar">
-          <div>
-            <h1>{TITLES[tab]}</h1>
-            <p className="subtitle">{SUBTITLES[tab]}</p>
-            {update && (
-              <p className="update-line">
-                Version {update.version} is available.{" "}
-                <button
-                  type="button"
-                  className="link"
-                  onClick={() => void api.openRelease(update.url).catch(() => undefined)}
-                >
-                  See what is new
-                </button>
-              </p>
+      <nav className="tabs">
+        {(Object.keys(TITLES) as Tab[]).map((key) => (
+          <button
+            key={key}
+            type="button"
+            className={tab === key ? "active" : ""}
+            onClick={() => setTab(key)}
+          >
+            {TITLES[key]}
+            {key === "tips" && tips.length > 0 && (
+              <span className={`count${important > 0 ? " hot" : ""}`}>{tips.length}</span>
             )}
-          </div>
-          <div className="topbar-actions">
-            <button
-              type="button"
-              className={`button small${paused ? " primary" : ""}`}
-              onClick={() => void togglePause()}
-            >
-              {paused ? "Resume" : "Pause"}
-            </button>
-            <div className={`health${important > 0 ? " warn" : ""}`}>
-              <span className="health-dot" aria-hidden="true" />
-              {snapshot ? (paused ? "Monitoring paused" : health) : "Reading this PC…"}
-            </div>
-          </div>
-        </header>
+          </button>
+        ))}
+      </nav>
 
-        {liveError && (
-          <div className="banner error" role="alert">
-            <span>Live data is not available right now. {liveError}</span>
-            <button type="button" className="link" onClick={() => setLiveError(null)}>
-              Dismiss
-            </button>
-          </div>
-        )}
+      {snapshot && tab !== "settings" && <Summary snapshot={snapshot} />}
 
-        {result && (
-          <div className={`banner ${result.ok ? "ok" : "error"}`} role="status">
-            <span>{result.text}</span>
-            <button type="button" className="link" onClick={() => setResult(null)}>
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        <div className="page">
-          {!snapshot && !liveError && <div className="empty">Reading this PC…</div>}
-          {snapshot && tab === "overview" && (
-            <Overview
-              snapshot={snapshot}
-              onOpen={setTab}
-              onCopyReport={() => void copyReport()}
-            />
-          )}
-          {snapshot && tab === "processes" && settings && (
-            <Processes
-              snapshot={snapshot}
-              settings={settings}
-              focusSignal={focusSignal}
-              onSettingsChange={updateSettings}
-              onEndProcess={askEndProcess}
-              onEndApp={askEndApp}
-              onNotice={(text, ok) => setResult({ ok, text })}
-            />
-          )}
-          {snapshot && tab === "tips" && (
-            <Tips tips={tips} onAction={handleTipAction} />
-          )}
-          {snapshot && status && (
-            <Fixes
-              hidden={tab !== "fixes"}
-              snapshot={snapshot}
-              status={status}
-              runAction={runAction}
-              requestConfirm={setConfirm}
-              requestAdmin={setAdmin}
-              onChooseProcess={() => setTab("processes")}
-              onRestartExplorer={askRestartExplorer}
-            />
-          )}
-          {snapshot && settings && tab === "settings" && (
-            <SettingsPanel
-              settings={settings}
-              snapshot={snapshot}
-              onChange={updateSettings}
-              onNotice={(text, ok) => setResult({ ok, text })}
-            />
-          )}
+      {update && (
+        <div className="banner ok" role="status">
+          <span>Version {update.version} is available.</span>
+          <button
+            type="button"
+            className="link"
+            onClick={() => void api.openRelease(update.url).catch(() => undefined)}
+          >
+            See what is new
+          </button>
         </div>
-      </main>
+      )}
+
+      {result && (
+        <div className={`banner ${result.ok ? "ok" : "error"}`} role="status">
+          <span>{result.text}</span>
+          <button type="button" className="link" onClick={() => setResult(null)}>
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      <div className={`page-body${tab === "processes" ? " flush" : ""}`}>
+        {!snapshot && !liveError && <div className="empty">Reading this PC…</div>}
+        {snapshot && tab === "overview" && (
+          <Overview
+            snapshot={snapshot}
+            history={snapshot.history}
+            onOpen={setTab}
+            onCopyReport={() => void copyReport()}
+            appHistory={appHistory}
+            onClearHistory={clearHistory}
+          />
+        )}
+        {snapshot && tab === "processes" && settings && (
+          <Processes
+            snapshot={snapshot}
+            settings={settings}
+            focusSignal={focusSignal}
+            onSettingsChange={updateSettings}
+            onEndProcess={askEndProcess}
+            onEndApp={askEndApp}
+            onNotice={(text, ok) => setResult({ ok, text })}
+          />
+        )}
+        {snapshot && tab === "tips" && <Tips tips={tips} onAction={handleTipAction} />}
+        {snapshot && status && (
+          <Fixes
+            hidden={tab !== "fixes"}
+            snapshot={snapshot}
+            status={status}
+            runAction={runAction}
+            requestConfirm={setConfirm}
+            requestAdmin={setAdmin}
+            onChooseProcess={() => setTab("processes")}
+            onRestartExplorer={askRestartExplorer}
+          />
+        )}
+        {snapshot && settings && tab === "settings" && (
+          <SettingsPanel
+            settings={settings}
+            snapshot={snapshot}
+            onChange={updateSettings}
+            onNotice={(text, ok) => setResult({ ok, text })}
+          />
+        )}
+      </div>
 
       {confirm && (
         <ConfirmDialog
@@ -592,12 +573,4 @@ export default function App() {
       )}
     </div>
   );
-}
-
-function formatBytes(value: number): string {
-  if (!Number.isFinite(value) || value <= 0) {
-    return "0 MB";
-  }
-  const mb = value / 1_048_576;
-  return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`;
 }
