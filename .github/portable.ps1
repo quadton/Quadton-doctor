@@ -21,7 +21,7 @@ The file named "portable" in this folder tells the app to keep its settings
 next to the exe. Delete it to use %APPDATA%\QuadtonDoctor.
 
 This build is not code-signed. Windows SmartScreen may warn once. Check the
-SHA-256 on the release page first. See SECURITY.md.
+SHA-256 on the release page first. See SECURITY.md on the release page.
 "@
 Set-Content -Path "portable/README.txt" -Value $readme -Encoding UTF8
 Compress-Archive -Path "portable/*" -DestinationPath "Quadton.Doctor_${version}_x64_portable.zip" -Force

@@ -1,0 +1,32 @@
+{
+  "version": "0.4.0",
+  "tag": "v0.4.0",
+  "updated": "12 December 2026",
+  "releasePage": "https://github.com/quadton/Quadton-doctor/releases/tag/v0.4.0",
+  "releasesPage": "https://github.com/quadton/Quadton-doctor/releases",
+  "repo": "https://github.com/quadton/Quadton-doctor",
+  "downloadBase": "https://github.com/quadton/Quadton-doctor/releases/download/v0.4.0/",
+  "files": [
+    {
+      "title": "Setup",
+      "name": "Quadton.Doctor_0.4.0_x64-setup.exe",
+      "bytes": 2055122,
+      "sha256": "d457c8e219347d95ac0af30d5292b00f1d7d92e0cd3bfe64b05466ba159f6b1c",
+      "note": "The right choice for most people. It installs for your user account and needs no administrator rights."
+    },
+    {
+      "title": "MSI package",
+      "name": "Quadton.Doctor_0.4.0_x64_en-US.msi",
+      "bytes": 2871296,
+      "sha256": "19b53bb513ce7e6efe648d7cb0cdb37acb0411f0949203bd77ccfd662823bc12",
+      "note": "The same app as the setup file, as an MSI. Use this on a managed PC, where software is installed by policy."
+    },
+    {
+      "title": "Portable zip",
+      "name": "Quadton.Doctor_0.4.0_x64_portable.zip",
+      "bytes": 2617636,
+      "sha256": "8d60356371502a1917a9357c5431eafe94cf064bfaf6e9ad35bd7cd12971571e",
+      "note": "No installer. Unzip it anywhere, even a USB stick, and run Quadton Doctor.exe. It keeps its settings in that folder."
+    }
+  ]
+}
