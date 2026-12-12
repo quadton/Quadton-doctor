@@ -5,12 +5,16 @@ import type {
   FixReport,
   GroupEnd,
   PowerInfo,
+  ProcessDetails,
+  ServiceInfo,
   Settings,
   Snapshot,
+  StartupApp,
   Status,
   TempCleanResult,
   TempScan,
   UpdateInfo,
+  UserGroup,
 } from "./types";
 
 /**
@@ -96,3 +100,28 @@ export const describeFix = (
 export const checkUpdate = () => call<UpdateInfo | null>("check_update");
 
 export const openRelease = (url: string) => call<void>("open_release", { url });
+
+/** Details for one process: command line, owner, parent, times, memory. */
+export const getProcessDetails = (pid: number) =>
+  call<ProcessDetails>("get_process_details", { pid });
+
+/** Processes grouped by the account that runs them. */
+export const getUsers = () => call<UserGroup[]>("get_users");
+
+/** Every Windows service this account can see. */
+export const getServices = () => call<ServiceInfo[]>("get_services");
+
+/** Stop, start or restart one service. Needs the exact confirmed target. */
+export const serviceControl = (name: string, action: "stop" | "start" | "restart") =>
+  confirmed("service_control", `${name}|${action}`, () =>
+    call<string>("service_control", { name, action }),
+  );
+
+/** Startup apps, with the impact Windows measured. */
+export const getStartupApps = () => call<StartupApp[]>("get_startup_apps");
+
+/** Turn one startup app on or off through Windows' own approval record. */
+export const setStartup = (name: string, source: string, enabled: boolean) =>
+  confirmed("startup_toggle", `${name}|${source}`, () =>
+    call<string>("set_startup", { name, source, enabled }),
+  );

@@ -242,3 +242,66 @@ export interface AdminRequest {
   title: string;
   reason: string;
 }
+
+/** Everything the details panel shows for one process. */
+export interface ProcessDetails {
+  pid: number;
+  name: string;
+  command_line: string | null;
+  user: string | null;
+  parent_pid: number | null;
+  parent_name: string | null;
+  started_at: number | null;
+  /** Total processor time since it started, in seconds. Not a percent. */
+  cpu_time_secs: number | null;
+  working_set: number | null;
+  private_bytes: number | null;
+}
+
+/** One account's share of the running processes. */
+export interface UserGroup {
+  account: string | null;
+  processes: number;
+  cpu: number;
+  memory: number;
+}
+
+export type ServiceState =
+  | "running"
+  | "stopped"
+  | "paused"
+  | "starting"
+  | "stopping"
+  | "unknown";
+
+export type StartType =
+  | "automatic"
+  | "automatic_delayed"
+  | "manual"
+  | "disabled"
+  | "unknown";
+
+export interface ServiceInfo {
+  name: string;
+  display_name: string;
+  state: ServiceState;
+  start_type: StartType;
+  account: string | null;
+  can_stop: boolean;
+  can_start: boolean;
+}
+
+/** The startup impact rating Windows shows in Task Manager. */
+export type StartupImpact = "none" | "low" | "medium" | "high" | "notmeasured";
+
+export interface StartupApp {
+  name: string;
+  publisher: string | null;
+  source: string;
+  /** null when Windows keeps no approval record for this entry. */
+  enabled: boolean | null;
+  impact: StartupImpact;
+  impact_measure: string | null;
+  command: string | null;
+  can_toggle: boolean;
+}
