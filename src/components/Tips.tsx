@@ -5,69 +5,90 @@ interface Props {
   onAction: (action: TipAction) => void;
 }
 
-function actionLabel(action: TipAction): string | null {
-  switch (action.kind) {
-    case "end_process":
-      return "End this task";
-    case "end_app":
-      return "End this app";
-    case "open_startup":
-      return "Open startup settings";
-    case "open_fixes":
-      return "Open fixes";
-    case "restart_explorer":
-      return "Restart Explorer";
-    default:
-      return null;
-  }
-}
+const LABEL: Record<Tip["severity"], string> = {
+  critical: "Look at this now",
+  warning: "Worth fixing",
+  info: "Just so you know",
+};
 
+/** One ranked list: what is wrong, the numbers behind it, and the next step. */
 export default function Tips({ tips, onAction }: Props) {
   if (tips.length === 0) {
     return (
-      <div className="panel">
-        <h2>No problems found</h2>
-        <p className="empty-inline">
-          This PC looks healthy right now. These checks run again every second, so come back
-          if it starts to feel slow.
+      <div className="ranked">
+        <p className="empty-state">
+          Nothing needs attention right now. This list fills only from numbers read on this
+          PC, and it is checked again as often as your refresh rate.
         </p>
       </div>
     );
   }
 
   return (
-    <div className="tips">
-      {tips.map((tip) => {
-        const label = actionLabel(tip.action);
-        return (
-          <article key={tip.id} className={`tip ${tip.severity}`}>
-            <div className="tip-head">
-              <span className={`dot ${tip.severity}`} aria-hidden="true" />
-              <h2>{tip.title}</h2>
-              <span className="tip-severity">{tip.severity}</span>
+    <div className="ranked">
+      {tips.map((tip, index) => (
+        <article key={tip.id} className={`ranked-item ${tip.severity}`}>
+          <div className="ranked-head">
+            <span className="rank">{index + 1}</span>
+            <div>
+              <span className="badge">{LABEL[tip.severity]}</span>
+              <h3>{tip.title}</h3>
             </div>
-            <p className="tip-why">{tip.why}</p>
-            <div className="evidence">
-              <span className="evidence-label">What Quadton Doctor saw</span>
-              <ul>
-                {tip.evidence.map((line) => (
-                  <li key={line}>{line}</li>
-                ))}
-              </ul>
-            </div>
-            <p className="suggestion">{tip.suggestion}</p>
-            {label && (
-              <button
-                type="button"
-                className={`button small ${tip.action.kind === "end_process" ? "danger" : "primary"}`}
-                onClick={() => onAction(tip.action)}
-              >
-                {label}
-              </button>
-            )}
-          </article>
-        );
-      })}
+          </div>
+          <p className="ranked-why">{tip.why}</p>
+          {tip.evidence.length > 0 && (
+            <ul className="ranked-numbers">
+              {tip.evidence.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          )}
+          <div className="ranked-next">
+            <p className="step">
+              <strong>Next step: </strong>
+              {tip.suggestion}
+            </p>
+            <ActionButton action={tip.action} onAction={onAction} />
+          </div>
+        </article>
+      ))}
     </div>
+  );
+}
+
+function ActionButton({
+  action,
+  onAction,
+}: {
+  action: TipAction;
+  onAction: (action: TipAction) => void;
+}) {
+  const label =
+    action.kind === "end_process"
+      ? "Review and end task"
+      : action.kind === "end_app"
+        ? "Review and end app"
+        : action.kind === "open_startup"
+          ? "Open startup settings"
+          : action.kind === "open_fixes"
+            ? "Open fixes"
+            : action.kind === "restart_explorer"
+              ? "Review restart"
+              : null;
+
+  if (!label) {
+    return null;
+  }
+
+  const danger = action.kind === "end_process" || action.kind === "end_app";
+
+  return (
+    <button
+      type="button"
+      className={`button small${danger ? " danger" : " ghost"}`}
+      onClick={() => onAction(action)}
+    >
+      {label}
+    </button>
   );
 }
