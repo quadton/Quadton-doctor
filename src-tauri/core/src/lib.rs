@@ -1,6 +1,8 @@
 pub mod clean;
+pub mod diagnostics;
 pub mod fix_report;
 pub mod format;
+pub mod metrics;
 pub mod model;
 pub mod proc;
 pub mod settings;
