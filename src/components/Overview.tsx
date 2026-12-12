@@ -1,6 +1,7 @@
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 
 import { bytes, duration, percent, rate } from "../format";
+import { series } from "../history";
 import type { Snapshot } from "../types";
 import type { Tab } from "../App";
 
@@ -21,6 +22,18 @@ export default function Overview({ snapshot, onOpen, onCopyReport }: Props) {
   const history = snapshot.history;
   const mover = snapshot.top_mover;
   const self = snapshot.self_cost;
+  // The four lines live in fixed buffers; a tick writes into them instead of
+  // building a new array for every card.
+  const cpuLine = useMemo(() => series("cpu").update(history, (p) => p.cpu), [history]);
+  const memoryLine = useMemo(
+    () => series("memory").update(history, (p) => p.memory),
+    [history],
+  );
+  const diskLine = useMemo(
+    () => series("disk").update(history, (p) => p.disk),
+    [history],
+  );
+  const netLine = useMemo(() => series("net").update(history, (p) => p.net), [history]);
 
   return (
     <div className="overview">
@@ -45,7 +58,8 @@ export default function Overview({ snapshot, onOpen, onCopyReport }: Props) {
               : "Not available"}
           </p>
           <Sparkline
-            values={history.map((point) => point.cpu)}
+            values={cpuLine.values}
+            length={cpuLine.filled}
             label="Processor use over the last minute"
           />
           {snapshot.cpu.per_core.length > 0 && (
@@ -65,7 +79,8 @@ export default function Overview({ snapshot, onOpen, onCopyReport }: Props) {
           <p className="card-sub">of {bytes(memory.total)}</p>
           <Meter value={memoryPercent} />
           <Sparkline
-            values={history.map((point) => point.memory)}
+            values={memoryLine.values}
+            length={memoryLine.filled}
             label="Memory use over the last minute"
           />
           {memory.swap_total > 0 && (
@@ -113,7 +128,8 @@ export default function Overview({ snapshot, onOpen, onCopyReport }: Props) {
             </div>
           </div>
           <Sparkline
-            values={history.map((point) => point.disk)}
+            values={diskLine.values}
+            length={diskLine.filled}
             label="Disk activity over the last minute"
           />
           <p className="card-note">
@@ -133,7 +149,8 @@ export default function Overview({ snapshot, onOpen, onCopyReport }: Props) {
             </div>
           </div>
           <Sparkline
-            values={history.map((point) => point.net)}
+            values={netLine.values}
+            length={netLine.filled}
             label="Network activity over the last minute"
           />
           <p className="card-note">
@@ -259,18 +276,32 @@ function Meter({ value }: { value: number }) {
 }
 
 /** A one-minute line: no axes, no labels, just the shape. */
-function Sparkline({ values, label }: { values: number[]; label: string }) {
-  if (values.length < 2) {
+function Sparkline({
+  values,
+  length,
+  label,
+}: {
+  values: Float32Array;
+  length: number;
+  label: string;
+}) {
+  if (length < 2) {
     return <div className="spark spark-empty" aria-hidden="true" />;
   }
-  const max = Math.max(...values, 1);
-  const step = 100 / (values.length - 1);
-  const points = values
-    .map(
-      (value, index) =>
-        `${(index * step).toFixed(2)},${(26 - (Math.max(0, value) / max) * 24).toFixed(2)}`,
-    )
-    .join(" ");
+  // One pass over a fixed buffer: no spread, no intermediate array.
+  let max = 1;
+  for (let index = 0; index < length; index += 1) {
+    if (values[index] > max) {
+      max = values[index];
+    }
+  }
+  const step = 100 / (length - 1);
+  const parts: string[] = new Array(length);
+  for (let index = 0; index < length; index += 1) {
+    const height = 26 - (Math.max(0, values[index]) / max) * 24;
+    parts[index] = `${(index * step).toFixed(2)},${height.toFixed(2)}`;
+  }
+  const points = parts.join(" ");
   return (
     <svg
       className="spark"
