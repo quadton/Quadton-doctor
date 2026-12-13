@@ -286,16 +286,12 @@ fn maintenance_running(snapshot: &Snapshot, _limits: &Limits) -> Option<Tip> {
         "wuauclt.exe",
         "usoclient.exe",
     ];
-    let busy = snapshot
-        .processes
-        .iter()
-        .find(|process| NAMES.contains(&process.name.to_lowercase().as_str()) && process.cpu >= 3.0)
-        .or_else(|| {
-            snapshot
-                .processes
-                .iter()
-                .find(|process| NAMES.contains(&process.name.to_lowercase().as_str()))
-        })?;
+    // These processes are part of Windows and are running on almost every PC.
+    // Only a real processor reading says that one of them is working now, so a
+    // program that is merely present is never called a scan.
+    let busy = snapshot.processes.iter().find(|process| {
+        NAMES.contains(&process.name.to_lowercase().as_str()) && process.cpu >= 3.0
+    })?;
     let is_update = busy.name.to_lowercase().contains("tiworker")
         || busy.name.to_lowercase().contains("trustedinstaller")
         || busy.name.to_lowercase().contains("wuauclt")
@@ -639,6 +635,17 @@ mod tests {
         let tip = only(&evaluate(&snapshot)).clone();
         assert_eq!(tip.id, "diag_maintenance");
         assert!(tip.title.contains("Defender"));
+    }
+
+    #[test]
+    fn a_windows_service_that_is_only_running_is_not_called_a_scan() {
+        // MsMpEng.exe is on every Windows 11 PC. At 0.2% of the processor it is
+        // not scanning, so there is nothing to report.
+        let mut snapshot = healthy();
+        let mut idle = process(98, "MsMpEng.exe", 0.2, 90 * MB);
+        idle.background = true;
+        snapshot.processes.push(idle);
+        assert!(evaluate(&snapshot).is_empty());
     }
 
     #[test]
