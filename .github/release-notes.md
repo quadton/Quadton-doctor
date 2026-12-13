@@ -2,12 +2,13 @@ Quadton Doctor is a PC doctor for Windows: it says why your PC is slow, in plain
 
 ## What is new in v__VERSION__
 
-- **Truer readings.** Processor use per core and for the whole PC, memory shown as Windows' own "in use", and a disk figure that says what it measured. A value Windows does not give says "not available on this PC"; it is never shown as a zero.
-- **Deeper diagnostics and tips.** The plain answer to "why is my PC slow right now?" now names the process, the account and the numbers behind it. The tips carry the evidence they used.
-- **Faster and lighter.** One collection pass on a worker thread, cached icons and publishers, and less work per tick, so the list stays smooth on a busy PC.
-- **The new clean UI.** One top bar, a summary strip, calmer cards, and the same colours and brand. Light and dark, with a fade between them.
-- **The Task Manager set.** Details for each process (command line, account, parent, start time, total processor time, working set, private bytes), an Accounts view grouped by user, a full Services list with stop, start and restart behind a confirm, and Startup apps with the impact Windows measured and the same on/off record Task Manager writes.
-- **A real README and the MIT licence.** Plain instructions for install, first run, privacy and building from source.
+- **Memory per app matches Task Manager.** The Memory column is now the private working set, the same number Task Manager's Processes tab shows. It is not the full working set any more, so a small app no longer reads eight times larger than it is. If Windows will not open a process, the row says not available.
+- **CPU and disk take two samples.** A percent or a rate now needs a real window of time between two readings. The first reading of a counter is never shown as a spike.
+- **No more fake spikes on disk.** A counter that resets, or a window too short to read, gives no number instead of a 100% burst.
+- **Tips no longer fire on a false Defender scan.** The tip rules waited for a scan that was not running and blamed the disk for it.
+- **A row with helper processes says so.** The grouped view adds an app's processes and also shows the main process on its own, for example "160 MB (100 MB main)".
+
+**Testers:** open the app beside Task Manager, sort both by Memory, and compare the row for Quadton Doctor itself. The two numbers should be close. If any number still looks wrong, please report it with the app name, the two values and the PC.
 
 ## Download
 
@@ -31,17 +32,13 @@ Get-FileHash ".\Quadton.Doctor___VERSION___x64-setup.exe" -Algorithm SHA256
 
 Compare the long line it prints with the SHA-256 of that file above. The letters and digits must match; case and spaces do not matter. If they differ, delete the file.
 
-Command Prompt works too, with `certutil -hashfile "Quadton.Doctor___VERSION___x64-setup.exe" SHA256`.
-
-The full list, as written by the build:
-
 ```text
 __CHECKSUMS__
 ```
 
 ## Honest limits
 
-- A protected process can hide its command line, its owner, its start time or its memory. The app then says "not available on this PC".
+- A protected process can hide its command line, its owner, its start time or its memory. The app then says "not available on this PC". A protected process keeps the full working set as its memory reading, which is larger than Task Manager's number.
 - **GPU and temperature show only with a real source.** Windows does not give every PC a GPU reading or a temperature, and the app does not invent one. When the source is missing, the app says so.
 - Startup impact needs a measurement Windows writes at boot. An app with no record yet shows "Not measured", as Task Manager does.
 - SMART is the drive health flag Windows exposes, not a full drive report.

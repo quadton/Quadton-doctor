@@ -16,6 +16,9 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # A test build ships as a pre-release, so it never replaces the latest stable
+  # release. Set this to "false" for a stable build.
+  PRERELEASE: "true"
 
 jobs:
   audit:
@@ -139,9 +142,10 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
-          name: Quadton Doctor ${{ steps.version.outputs.tag }}
+          name: ${{ env.PRERELEASE == 'true' && format('{0} test build — accurate readings', steps.version.outputs.tag) || format('Quadton Doctor {0}', steps.version.outputs.tag) }}
           body_path: release-notes.md
-          make_latest: true
+          prerelease: ${{ env.PRERELEASE == 'true' }}
+          make_latest: ${{ env.PRERELEASE != 'true' }}
           files: |
             release/*.exe
             release/*.msi
