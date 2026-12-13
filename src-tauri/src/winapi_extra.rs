@@ -12,7 +12,13 @@ use windows_sys::Win32::Storage::FileSystem::{
     CreateFileW, GetDiskFreeSpaceExW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
 };
 use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
-use windows_sys::Win32::System::ProcessStatus::{GetPerformanceInfo, PERFORMANCE_INFORMATION};
+use windows_sys::Win32::System::ProcessStatus::{
+    GetPerformanceInfo, GetProcessMemoryInfo, PERFORMANCE_INFORMATION, PROCESS_MEMORY_COUNTERS,
+    PROCESS_MEMORY_COUNTERS_EX2,
+};
+use windows_sys::Win32::System::Threading::{
+    OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ,
+};
 use windows_sys::Win32::System::IO::DeviceIoControl;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetWindowThreadProcessId, IsHungAppWindow,
@@ -189,6 +195,50 @@ pub fn memory_breakdown() -> Option<(u64, u64, u64)> {
     Some((cached, committed, limit))
 }
 
+/// The private working set of one process, in bytes.
+///
+/// This is Task Manager's "Memory" column ("active private working set"): the
+/// pages the process has to itself. It is not the full working set, which also
+/// counts shared pages such as the WebView2 runtime, and it is not committed
+/// memory. The full working set of a small app can be eight times its private
+/// working set, which is why this number is the one to show.
+///
+/// `None` when Windows will not open the process or does not answer. A process
+/// this account may not read is reported as no reading, never as zero.
+pub fn private_working_set(pid: u32) -> Option<u64> {
+    // The limited right is enough on Windows 8 and later; the full query right
+    // is the older way in, tried second. Both need the read right as well.
+    for access in [PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_QUERY_INFORMATION] {
+        // SAFETY: the handle is opened here, checked for null, and closed on
+        // every path. The counters struct is a live local whose own `cb` field
+        // carries its size, which is what the call requires, and Windows writes
+        // only into that struct.
+        unsafe {
+            let handle = OpenProcess(access | PROCESS_VM_READ, 0, pid);
+            if handle.is_null() {
+                continue;
+            }
+            let mut counters: PROCESS_MEMORY_COUNTERS_EX2 = std::mem::zeroed();
+            counters.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32;
+            let ok = GetProcessMemoryInfo(
+                handle,
+                &mut counters as *mut PROCESS_MEMORY_COUNTERS_EX2 as *mut PROCESS_MEMORY_COUNTERS,
+                counters.cb,
+            );
+            let _ = CloseHandle(handle);
+            if ok == 0 {
+                continue;
+            }
+            // Older Windows fills the shorter struct and leaves this zero.
+            if counters.PrivateWorkingSetSize == 0 {
+                continue;
+            }
+            return Some(counters.PrivateWorkingSetSize as u64);
+        }
+    }
+    None
+}
+
 /// Battery state, or `None` on a desktop with no battery.
 pub fn battery() -> Option<BatteryStatus> {
     let mut status: SYSTEM_POWER_STATUS = unsafe { std::mem::zeroed() };
@@ -296,6 +346,11 @@ mod tests {
         // These run on Windows. A value may be None (no battery, no drive
         // answer), which is exactly the "not available" case the UI shows.
         let _ = memory_breakdown();
+        // This runs on Windows: our own process must answer with its own size.
+        let own = private_working_set(std::process::id()).expect("own private working set");
+        assert!(own > 0, "our own private working set was zero");
+        // A process that does not exist has no reading, not a zero.
+        assert_eq!(private_working_set(u32::MAX), None);
         let _ = battery();
         let _ = temp_free();
         let _ = disk_counters();
