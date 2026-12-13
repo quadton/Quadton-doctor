@@ -25,6 +25,66 @@
 /// The CPU window, in seconds, that every CPU percent covers.
 pub const CPU_WINDOW_SECS: f64 = 1.0;
 
+/// The shortest window a percent or a rate may cover, in milliseconds. One
+/// sample is not a reading: Task Manager samples once a second, and anything
+/// under a quarter of a second is noise.
+pub const MIN_WINDOW_MS: u64 = 250;
+
+/// One drive counter reading, in the drive's own 100 ns units.
+///
+/// `idle` is the time the drive spent with nothing to do, and `window` is the
+/// elapsed time the drive counted. Both only grow, until the counter resets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct DiskCounters {
+    pub idle: u64,
+    pub window: u64,
+}
+
+impl DiskCounters {
+    pub fn new(idle: u64, window: u64) -> Self {
+        Self { idle, window }
+    }
+}
+
+/// Busy time between two counter readings, as a percent of that window.
+///
+/// `None` when the two readings cannot give an honest number: a counter that
+/// went backwards (a reset or a new drive), a window that did not grow, or a
+/// window shorter than `MIN_WINDOW_MS`. A reset is never a 100% spike.
+pub fn busy_percent_between(previous: DiskCounters, current: DiskCounters) -> Option<f32> {
+    let idle = current.idle.checked_sub(previous.idle)?;
+    let window = current.window.checked_sub(previous.window)?;
+    // 100 ns units, so a quarter of a second is 2 500 000.
+    if window < MIN_WINDOW_MS.saturating_mul(10_000) {
+        return None;
+    }
+    Some(busy_percent(idle, window))
+}
+
+/// Bytes moved per second between two counter readings.
+///
+/// `None` when the counter went backwards (a reset, a new interface or a new
+/// process), when the window is shorter than `MIN_WINDOW_MS`, or when the
+/// window is not a real number. The first reading of a counter is never a rate.
+pub fn rate_between(previous: u64, current: u64, seconds: f64) -> Option<u64> {
+    if !seconds.is_finite() || seconds * 1000.0 < MIN_WINDOW_MS as f64 {
+        return None;
+    }
+    let moved = current.checked_sub(previous)?;
+    Some(per_second(moved, seconds))
+}
+
+/// The whole-machine CPU percent, only when the sample covers a real window.
+///
+/// The first pass after start has no window yet, so it has no reading: `None`,
+/// never the single-sample 0 or 100 that the raw counters would give.
+pub fn cpu_percent_sampled(per_core: &[f32], window_ms: u64) -> Option<f32> {
+    if per_core.is_empty() || window_ms < MIN_WINDOW_MS {
+        return None;
+    }
+    Some(cpu_percent(per_core))
+}
+
 /// The whole-machine CPU percent: the mean of the cores, so the parts add up to
 /// the total. An empty list is 0, never a made-up number.
 pub fn cpu_percent(per_core: &[f32]) -> f32 {
@@ -134,6 +194,69 @@ mod tests {
         // A counter that ran backwards or a zero window is no reading, not a spike.
         assert_eq!(busy_percent(5_000, 1_000), 0.0);
         assert_eq!(busy_percent(10, 0), 0.0);
+    }
+
+    #[test]
+    fn an_idle_sample_reads_zero_percent() {
+        // Idle time grew by the whole window: the drive did nothing.
+        let previous = DiskCounters::new(1_000_000, 1_000_000);
+        let current = DiskCounters::new(11_000_000, 11_000_000);
+        assert_eq!(busy_percent_between(previous, current), Some(0.0));
+        // And an idle PC is 0% busy on every core.
+        assert_eq!(cpu_percent_sampled(&[0.0, 0.0, 0.0, 0.0], 500), Some(0.0));
+    }
+
+    #[test]
+    fn a_fully_busy_sample_reads_a_hundred_percent() {
+        // The idle timer did not move in a whole second.
+        let previous = DiskCounters::new(1_000_000, 1_000_000);
+        let current = DiskCounters::new(1_000_000, 11_000_000);
+        assert_eq!(busy_percent_between(previous, current), Some(100.0));
+        assert_eq!(cpu_percent_sampled(&[100.0, 100.0], 1000), Some(100.0));
+    }
+
+    #[test]
+    fn a_two_sample_delta_covers_only_the_time_between_the_samples() {
+        // 900 ms idle out of a 1 s window is 10% busy, whatever the counters
+        // said before the first sample.
+        let previous = DiskCounters::new(50_000_000, 60_000_000);
+        let current = DiskCounters::new(59_000_000, 70_000_000);
+        assert_eq!(busy_percent_between(previous, current), Some(10.0));
+
+        // 2 MB in a 2 s window is 1 MB/s, not 2 and not 4.
+        assert_eq!(
+            rate_between(4 * 1024 * 1024, 6 * 1024 * 1024, 2.0),
+            Some(1_048_576)
+        );
+        assert_eq!(rate_between(0, 0, 1.0), Some(0));
+    }
+
+    #[test]
+    fn a_counter_reset_is_no_reading_not_a_spike() {
+        let previous = DiskCounters::new(90_000_000, 100_000_000);
+        // The drive was re-enumerated and its counters started again at zero.
+        let reset = DiskCounters::new(0, 1_000_000);
+        assert_eq!(busy_percent_between(previous, reset), None);
+        // A window that did not grow is no reading either.
+        assert_eq!(
+            busy_percent_between(DiskCounters::new(1, 5), DiskCounters::new(1, 5)),
+            None
+        );
+        // A network or process counter that restarted is no rate, not a huge one.
+        assert_eq!(rate_between(10_000_000, 100, 1.0), None);
+    }
+
+    #[test]
+    fn a_window_under_a_quarter_second_is_not_a_reading() {
+        // 100 ms of window, however busy it looks.
+        assert_eq!(
+            busy_percent_between(DiskCounters::new(0, 0), DiskCounters::new(0, 1_000_000)),
+            None
+        );
+        assert_eq!(rate_between(0, 10_000, 0.1), None);
+        assert_eq!(rate_between(0, 10_000, f64::NAN), None);
+        // The first CPU pass has no window at all.
+        assert_eq!(cpu_percent_sampled(&[42.0, 42.0], 0), None);
     }
 
     #[test]
