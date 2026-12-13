@@ -139,6 +139,17 @@ pub fn round1(value: f32) -> f32 {
     (value * 10.0).round() / 10.0
 }
 
+/// Bytes as mebibytes. One division by 1024 twice, done once here, so no
+/// screen can divide a value that is already in MB and make it tiny.
+pub fn mb(bytes: u64) -> f64 {
+    bytes as f64 / 1_048_576.0
+}
+
+/// Bytes as gibibytes, built from `mb` so the step is the same one.
+pub fn gb(bytes: u64) -> f64 {
+    mb(bytes) / 1024.0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -257,6 +268,27 @@ mod tests {
         assert_eq!(rate_between(0, 10_000, f64::NAN), None);
         // The first CPU pass has no window at all.
         assert_eq!(cpu_percent_sampled(&[42.0, 42.0], 0), None);
+    }
+
+    #[test]
+    fn bytes_become_megabytes_with_one_conversion() {
+        // 8 MB stays 8 MB. This is the size Task Manager shows for the app.
+        assert_eq!(mb(8 * 1_048_576), 8.0);
+        assert_eq!(mb(1_048_576), 1.0);
+        assert_eq!(mb(5_242_880), 5.0);
+        assert_eq!(gb(1_073_741_824), 1.0);
+        assert_eq!(gb(16 * 1_073_741_824), 16.0);
+        assert_eq!(mb(0), 0.0);
+    }
+
+    #[test]
+    fn a_megabyte_value_is_never_divided_twice() {
+        // 8 MB as 8.0, not 0.0078 and not 0.0000076.
+        let shown = mb(8 * 1_048_576);
+        assert!((shown - 8.0).abs() < f64::EPSILON);
+        assert!(shown > 1.0, "a second division would take 8 MB under 1 MB");
+        // The screen rounds a real value, so 8.4 MB reads as 8 MB.
+        assert_eq!(format!("{:.0}", mb(8_808_857)), "8");
     }
 
     #[test]
