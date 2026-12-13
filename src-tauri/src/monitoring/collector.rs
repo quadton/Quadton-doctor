@@ -62,6 +62,9 @@ pub struct Collector {
     history: Vec<HistoryPoint>,
     /// When each process was first seen and how much memory it had then.
     mem_start: HashMap<u32, (Instant, u64)>,
+    /// PIDs whose memory read Windows refused, with the name they had then.
+    /// Asking again on every pass costs time and cannot succeed.
+    memory_denied: HashMap<u32, String>,
     top_mover: Option<Mover>,
     /// The drive's own idle and elapsed counters at the last process refresh.
     disk_counters: Option<core::metrics::DiskCounters>,
@@ -107,6 +110,7 @@ impl Collector {
             host_name: System::host_name().unwrap_or_default(),
             history: Vec::new(),
             mem_start: HashMap::new(),
+            memory_denied: HashMap::new(),
             top_mover: None,
             disk_counters: None,
             disk_counter_at: None,
@@ -284,8 +288,8 @@ impl Collector {
         let cores = self.system.cpus().len().max(1) as f32;
         match self.system.processes().get(&pid) {
             Some(process) => SelfCost {
-                // The same reading as the list, so this app's own line matches
-                // Task Manager as well.
+                // Same reading as the list, so this app's own line matches
+                // Task Manager too.
                 memory: crate::winapi_extra::private_working_set(pid.as_u32())
                     .unwrap_or_else(|| process.memory()),
                 cpu: round1(process.cpu_usage() / cores),
@@ -425,21 +429,38 @@ impl Collector {
                 track.samples += 1;
             }
 
+            let name = process.name().to_string_lossy().to_string();
+            // Task Manager's Memory column is the private working set, the pages
+            // this process has to itself. sysinfo answers with the full working
+            // set, shared pages included, which is several times larger. A
+            // process Windows will not open keeps the full working set, and it
+            // is not asked again, so the cost of a protected process is paid
+            // once and not on every pass.
+            let denied = self
+                .memory_denied
+                .get(&pid)
+                .is_some_and(|denied| denied == &name);
+            let memory = if denied {
+                process.memory()
+            } else {
+                match crate::winapi_extra::private_working_set(pid) {
+                    Some(bytes) => bytes,
+                    None => {
+                        self.memory_denied.insert(pid, name.clone());
+                        process.memory()
+                    }
+                }
+            };
+
             processes.push(ProcInfo {
                 pid,
-                name: process.name().to_string_lossy().to_string(),
+                name,
                 exe,
                 app,
                 group_key,
                 app_label: label,
                 cpu,
-                // Task Manager's Memory column is the private working set, the
-                // pages this process has to itself. sysinfo answers with the
-                // full working set, shared pages included, which is several
-                // times larger. A process Windows will not open keeps the full
-                // working set, because that is the only reading there is.
-                memory: crate::winapi_extra::private_working_set(pid)
-                    .unwrap_or_else(|| process.memory()),
+                memory,
                 disk_read_total: usage.total_read_bytes,
                 disk_write_total: usage.total_written_bytes,
                 disk_read_per_sec: read_rate,
@@ -498,6 +519,7 @@ impl Collector {
         }
         let live: HashSet<u32> = processes.iter().map(|process| process.pid).collect();
         self.mem_start.retain(|pid, _| live.contains(pid));
+        self.memory_denied.retain(|pid, _| live.contains(pid));
         self.top_mover = mover;
 
         self.processes = processes;
@@ -780,6 +802,10 @@ mod tests {
         assert!(
             collector.mem_start.len() <= collector.processes.len(),
             "memory baselines outgrew the process table"
+        );
+        assert!(
+            collector.memory_denied.len() <= collector.processes.len(),
+            "denied PIDs outgrew the process table"
         );
     }
 }
