@@ -24,7 +24,11 @@ interface Group {
   exe: string | null;
   count: number;
   cpu: number;
+  /** The sum of the app's processes. Each value is a private working set. */
   memory: number;
+  /** The largest process on its own, so a sum never hides the main app. */
+  mainBytes: number;
+  mainName: string;
   disk: number;
   network: number;
   names: string[];
@@ -227,6 +231,8 @@ export default function Processes({
         count: 0,
         cpu: 0,
         memory: 0,
+        mainBytes: 0,
+        mainName: process.name,
         disk: 0,
         network: 0,
         names: [],
@@ -235,6 +241,10 @@ export default function Processes({
       group.count += 1;
       group.cpu += process.cpu;
       group.memory += process.memory;
+      if (process.memory > group.mainBytes) {
+        group.mainBytes = process.memory;
+        group.mainName = process.name;
+      }
       group.disk += process.disk_read_per_sec + process.disk_write_per_sec;
       group.network += process.connections;
       group.names.push(process.name);
@@ -450,6 +460,11 @@ export default function Processes({
 
       <div className="proc-split">
         <div className="list-pane">
+          <p className="card-note" style={{ margin: "0 0 6px" }}>
+            Memory is the private working set, the same number Task Manager shows for a
+            process. A row with several processes adds its helper processes and shows the
+            main process on its own.
+          </p>
           <div className="head-row" role="row">
             {header("Process", "name")}
             {header("CPU", "cpu")}
@@ -489,12 +504,21 @@ export default function Processes({
                             <b>
                               {group.label} · {group.count}{" "}
                               {group.count === 1 ? "process" : "processes"}
+                              {group.count > 1 ? ", includes helper processes" : ""}
                             </b>
                             <span>{group.exe ?? group.key}</span>
                           </span>
                         </div>
                         <span className="num">{cpuText(group.cpu)}</span>
-                        <span className="num">{bytes(group.memory)}</span>
+                        <span className="num">
+                          {bytes(group.memory)}
+                          {group.count > 1 && (
+                            <span className="muted small">
+                              {" "}
+                              ({bytes(group.mainBytes)} main)
+                            </span>
+                          )}
+                        </span>
                         <span className="num">{rate(group.disk)}</span>
                         <span className="num">{group.network || "—"}</span>
                         <span className="num">
@@ -589,11 +613,11 @@ export default function Processes({
               <dd>{cpuText(selectedProcess.cpu)}</dd>
               <dt>CPU time</dt>
               <dd>{info?.cpu_time_secs == null ? NOT_AVAILABLE : cpuTime(info.cpu_time_secs)}</dd>
-              <dt>Memory</dt>
+              <dt>Memory (private working set)</dt>
               <dd>{bytes(selectedProcess.memory)}</dd>
-              <dt>Working set</dt>
+              <dt>Working set (all pages, shared ones included)</dt>
               <dd>{info?.working_set == null ? NOT_AVAILABLE : bytes(info.working_set)}</dd>
-              <dt>Private bytes</dt>
+              <dt>Commit size</dt>
               <dd>{info?.private_bytes == null ? NOT_AVAILABLE : bytes(info.private_bytes)}</dd>
               <dt>Started</dt>
               <dd>{info?.started_at == null ? NOT_AVAILABLE : startedText(info.started_at)}</dd>
