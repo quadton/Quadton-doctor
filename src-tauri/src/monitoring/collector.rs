@@ -18,6 +18,9 @@ use crate::monitoring::lifecycle::Lifecycle;
 const PROCESS_REFRESH: Duration = Duration::from_millis(1900);
 const DISK_REFRESH: Duration = Duration::from_secs(5);
 const NETWORK_REFRESH: Duration = Duration::from_millis(900);
+/// The shortest window a CPU sample may cover. One sample is not a reading:
+/// Windows needs two, and Task Manager itself samples about once a second.
+const CPU_WINDOW: Duration = Duration::from_millis(core::metrics::MIN_WINDOW_MS);
 /// One app over a quarter of the whole CPU, for a full minute, is a cause.
 const SUSTAINED_THRESHOLD: f32 = 25.0;
 const MIN_SUSTAINED_SECONDS: u64 = 60;
@@ -46,6 +49,13 @@ pub struct Collector {
     net_totals: HashMap<String, (u64, u64)>,
     net_rates: NetStats,
     disk_io: DiskIo,
+    /// When the last CPU sample was taken, and the window it covered.
+    cpu_at: Option<Instant>,
+    cpu_window_ms: u64,
+    /// False until the first sample that covers a real window.
+    cpu_ready: bool,
+    /// The processes seen on the last pass, so a new one takes no false rate.
+    seen_pids: HashSet<u32>,
     os_name: String,
     host_name: String,
     /// The last 60 seconds, for the overview sparklines. Memory only.
@@ -54,7 +64,7 @@ pub struct Collector {
     mem_start: HashMap<u32, (Instant, u64)>,
     top_mover: Option<Mover>,
     /// The drive's own idle and elapsed counters at the last process refresh.
-    disk_counters: Option<(i64, i64)>,
+    disk_counters: Option<core::metrics::DiskCounters>,
     disk_counter_at: Option<Instant>,
     disk_busy: Option<f32>,
     /// A line from a drive that said it may fail.
@@ -87,6 +97,12 @@ impl Collector {
             net_totals,
             net_rates: NetStats::default(),
             disk_io: DiskIo::default(),
+            // The counters were read a moment ago. The next sample needs a real
+            // window of its own, so the first number the app shows is measured.
+            cpu_at: Some(Instant::now()),
+            cpu_window_ms: 0,
+            cpu_ready: false,
+            seen_pids: HashSet::new(),
             os_name: System::name().unwrap_or_else(|| "Windows".to_string()),
             host_name: System::host_name().unwrap_or_default(),
             history: Vec::new(),
@@ -104,7 +120,7 @@ impl Collector {
     }
 
     pub fn snapshot(&mut self) -> Snapshot {
-        self.system.refresh_cpu_usage();
+        self.sample_cpu();
         self.system.refresh_memory();
         self.refresh_processes_if_due();
         self.refresh_network_if_due();
@@ -124,8 +140,9 @@ impl Collector {
                 .map(|cpu| cpu.brand().trim().to_string())
                 .unwrap_or_default(),
             // One definition: the whole-machine figure is the mean of the cores,
-            // so the cores on the screen always add up to the total.
-            usage: core::metrics::cpu_percent(&per_core),
+            // so the cores on the screen always add up to the total. A window
+            // under a quarter second has no reading, so it shows none.
+            usage: core::metrics::cpu_percent_sampled(&per_core, self.cpu_window_ms).unwrap_or(0.0),
             per_core,
         };
 
@@ -232,6 +249,35 @@ impl Collector {
         snapshot
     }
 
+    /// Take a CPU sample, but only over a window that can be read.
+    ///
+    /// The counters need two readings at least `CPU_WINDOW` apart. The first
+    /// one after start has no window yet, so this waits it out once, on the
+    /// worker thread that collects, and publishes nothing before then. A later
+    /// call that comes too soon keeps the last sample and its window.
+    fn sample_cpu(&mut self) {
+        let now = Instant::now();
+        let since = self
+            .cpu_at
+            .map(|at| now.duration_since(at))
+            .unwrap_or(CPU_WINDOW);
+        if since < CPU_WINDOW {
+            if self.cpu_ready {
+                return;
+            }
+            std::thread::sleep(CPU_WINDOW - since);
+        }
+        let at = Instant::now();
+        let window = self
+            .cpu_at
+            .map(|first| at.duration_since(first).as_millis() as u64)
+            .unwrap_or(0);
+        self.system.refresh_cpu_usage();
+        self.cpu_at = Some(at);
+        self.cpu_window_ms = window;
+        self.cpu_ready = true;
+    }
+
     /// What this app itself uses, read from its own process entry.
     fn self_cost(&self) -> SelfCost {
         let pid = sysinfo::Pid::from_u32(std::process::id());
@@ -303,12 +349,18 @@ impl Collector {
             .then(crate::winapi_extra::disk_counters)
             .flatten()
         {
+            let current = core::metrics::DiskCounters::new(
+                counters.0.max(0) as u64,
+                counters.1.max(0) as u64,
+            );
             if let Some(previous) = self.disk_counters {
-                let idle = (counters.0 - previous.0).max(0) as u64;
-                let window = (counters.1 - previous.1).max(0) as u64;
-                self.disk_busy = Some(core::metrics::busy_percent(idle, window));
+                // A counter that reset, or a window too short to read, gives no
+                // percent at all. The last honest reading stays on the screen.
+                if let Some(busy) = core::metrics::busy_percent_between(previous, current) {
+                    self.disk_busy = Some(busy);
+                }
             }
-            self.disk_counters = Some(counters);
+            self.disk_counters = Some(current);
         }
         // Drive health changes slowly; ask every five minutes, not every second.
         let health_due = self
@@ -343,8 +395,16 @@ impl Collector {
                 .unwrap_or_else(|| process.name().to_string_lossy().to_lowercase());
             let label = app_label(&app);
             let usage = process.disk_usage();
-            let read_rate = (usage.read_bytes as f64 / delta) as u64;
-            let write_rate = (usage.written_bytes as f64 / delta) as u64;
+            // A process seen for the first time has no previous counter, so its
+            // lifetime bytes are not a rate. It waits one pass, then it counts.
+            let (read_rate, write_rate) = if self.seen_pids.contains(&pid) {
+                (
+                    core::metrics::rate_between(0, usage.read_bytes, delta).unwrap_or(0),
+                    core::metrics::rate_between(0, usage.written_bytes, delta).unwrap_or(0),
+                )
+            } else {
+                (0, 0)
+            };
             read_per_sec = read_per_sec.saturating_add(read_rate);
             write_per_sec = write_per_sec.saturating_add(write_rate);
 
@@ -432,6 +492,7 @@ impl Collector {
         self.top_mover = mover;
 
         self.processes = processes;
+        self.seen_pids = self.processes.iter().map(|process| process.pid).collect();
         self.disk_io = DiskIo {
             read_per_sec,
             write_per_sec,
@@ -455,15 +516,21 @@ impl Collector {
         let mut up = 0u64;
         for (name, (received, sent)) in &current {
             if let Some((old_received, old_sent)) = self.net_totals.get(name) {
-                down = down.saturating_add(received.saturating_sub(*old_received));
-                up = up.saturating_add(sent.saturating_sub(*old_sent));
+                // An interface whose counter restarted, or a window too short to
+                // read, adds nothing. It is not a burst of traffic.
+                if let Some(rate) = core::metrics::rate_between(*old_received, *received, seconds) {
+                    down = down.saturating_add(rate);
+                }
+                if let Some(rate) = core::metrics::rate_between(*old_sent, *sent, seconds) {
+                    up = up.saturating_add(rate);
+                }
             }
         }
         let total_down: u64 = current.values().map(|(received, _)| *received).sum();
         let total_up: u64 = current.values().map(|(_, sent)| *sent).sum();
         self.net_rates = NetStats {
-            down_per_sec: (down as f64 / seconds) as u64,
-            up_per_sec: (up as f64 / seconds) as u64,
+            down_per_sec: down,
+            up_per_sec: up,
             total_down,
             total_up,
         };
