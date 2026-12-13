@@ -284,7 +284,10 @@ impl Collector {
         let cores = self.system.cpus().len().max(1) as f32;
         match self.system.processes().get(&pid) {
             Some(process) => SelfCost {
-                memory: process.memory(),
+                // The same reading as the list, so this app's own line matches
+                // Task Manager as well.
+                memory: crate::winapi_extra::private_working_set(pid.as_u32())
+                    .unwrap_or_else(|| process.memory()),
                 cpu: round1(process.cpu_usage() / cores),
             },
             None => SelfCost::default(),
@@ -430,7 +433,13 @@ impl Collector {
                 group_key,
                 app_label: label,
                 cpu,
-                memory: process.memory(),
+                // Task Manager's Memory column is the private working set, the
+                // pages this process has to itself. sysinfo answers with the
+                // full working set, shared pages included, which is several
+                // times larger. A process Windows will not open keeps the full
+                // working set, because that is the only reading there is.
+                memory: crate::winapi_extra::private_working_set(pid)
+                    .unwrap_or_else(|| process.memory()),
                 disk_read_total: usage.total_read_bytes,
                 disk_write_total: usage.total_written_bytes,
                 disk_read_per_sec: read_rate,
