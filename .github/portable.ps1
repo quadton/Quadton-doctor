@@ -17,11 +17,16 @@ Quadton Doctor $version portable copy
 
 Run "Quadton Doctor.exe" from this folder. No installer, no admin.
 
+The Memory column is the private working set, the same number Task Manager
+shows for a process. Open Task Manager beside the app and compare the row for
+Quadton Doctor itself.
+
 The file named "portable" in this folder tells the app to keep its settings
 next to the exe. Delete it to use %APPDATA%\QuadtonDoctor.
 
 This build is not code-signed. Windows SmartScreen may warn once. Check the
-SHA-256 on the release page first. See SECURITY.md on the release page.
+SHA-256 on the release page first:
+https://github.com/quadton/Quadton-doctor/releases
 "@
 Set-Content -Path "portable/README.txt" -Value $readme -Encoding UTF8
 Compress-Archive -Path "portable/*" -DestinationPath "Quadton.Doctor_${version}_x64_portable.zip" -Force
