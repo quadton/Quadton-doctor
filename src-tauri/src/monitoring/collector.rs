@@ -701,8 +701,12 @@ mod tests {
         let mut collector = Collector::new();
         let first = collector.snapshot();
         let mut same = first.clone();
-        same.cpu.usage += 0.3;
-        same.uptime_secs += 1;
+        // A change inside the same whole percent: a rule reads `as i64`, so
+        // this must not look like a new answer. The CPU reading is a real one
+        // now, so pin the fraction instead of adding a fixed amount.
+        same.cpu.usage = first.cpu.usage.trunc() + 0.1;
+        // Still the same whole minute, so the fingerprint cannot see it either.
+        same.uptime_secs = first.uptime_secs - (first.uptime_secs % 60) + 5;
         assert_eq!(rules_fingerprint(&first), rules_fingerprint(&same));
 
         let mut changed = first.clone();
