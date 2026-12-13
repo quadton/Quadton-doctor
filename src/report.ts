@@ -43,7 +43,7 @@ export function buildReport(snapshot: Snapshot): string {
     }`,
   );
   lines.push("");
-  lines.push("Top apps by memory:");
+  lines.push("Top apps by memory (private working set, helper processes added):");
   for (const app of topApps(snapshot).slice(0, 8)) {
     lines.push(
       `- ${app.label}: ${bytes(app.memory)}, ${percent(app.cpu)} CPU, ${app.count} ${
