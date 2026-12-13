@@ -16,9 +16,10 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  # A test build ships as a pre-release, so it never replaces the latest stable
-  # release. Set this to "false" for a stable build.
-  PRERELEASE: "true"
+  # "true" ships the release as a pre-release: it is named a test build and it
+  # never replaces the latest stable release. Set it back to "false" after the
+  # test build is published.
+  PRERELEASE: "false"
 
 jobs:
   audit:
